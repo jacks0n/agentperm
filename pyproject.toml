@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentperm"
-version = "0.4.0"
-description = "Permission policy mediator for Claude Code, Codex, OpenCode, Gemini CLI, and Kiro."
+version = "0.5.0"
+description = "Permission policy mediator for Claude Code, Codex, OpenCode, Gemini CLI, Kiro, and Antigravity."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -16,6 +16,7 @@ keywords = [
     "gemini-cli",
     "opencode",
     "kiro",
+    "antigravity",
     "coding-agent",
     "ai-agents",
     "permissions",

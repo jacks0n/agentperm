@@ -4,6 +4,8 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-04
+
 ### Interoperability and maintainability
 
 - Add tool-agnostic hook pass-through: `check --passthrough COMMAND` forwards the original input,
@@ -16,6 +18,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
+- Google Antigravity `PreToolUse` adapter (`~/.gemini/config/hooks.json`) supporting `run_command`
+  shell/Python/SQL evaluation, native `Read`/`Write`/`WebSearch` capabilities, lazy `call_mcp_tool`
+  and unambiguous eager MCP calls, auto-detection, direct installation/uninstallation, and a
+  warning when an existing `agentperm` hook group is disabled.
 - A versioned `agentperm api` JSON protocol for policy discovery, explanation, rule description,
   lossless multi-file planning, compare-and-swap application, rollback, and undo. Schema-agnostic
   clients reuse agentperm's authoritative rule parser and serializer instead of duplicating policy
