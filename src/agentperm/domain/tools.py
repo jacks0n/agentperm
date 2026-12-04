@@ -95,6 +95,12 @@ NATIVE_TOOLS: dict[AgentName, dict[str, NativeTool]] = {
         "google_web_search": _WEB_SEARCH,
         "activate_skill": _SKILL,
     },
+    AgentName.Antigravity: {
+        "read_file": _READ,
+        "write_file": _WRITE,
+        "edit_file": _WRITE,
+        "search_web": _WEB_SEARCH,
+    },
     AgentName.Opencode: {
         "read": _READ,
         "list": _LIST,
@@ -156,6 +162,7 @@ SHELL_TOOLS: dict[AgentName, frozenset[str]] = {
     AgentName.Claude: frozenset({"Bash"}),
     AgentName.Codex: frozenset({"Bash"}),
     AgentName.Gemini: frozenset({"run_shell_command"}),
+    AgentName.Antigravity: frozenset({"run_command"}),
     AgentName.Opencode: frozenset({"bash"}),
     AgentName.Kiro: frozenset(
         {"shell", "execute_bash", "execute_cmd", "executeBash", "executeCmd", "run_command", "runCommand"}

@@ -1,4 +1,4 @@
-"""Permission policy mediator for Claude Code, Codex, OpenCode, Gemini CLI, and Kiro.
+"""Permission policy mediator for Claude Code, Codex, OpenCode, Gemini CLI, Kiro, and Antigravity.
 
 Package layout:
     agentperm.domain    — Decision, Verdict, Rule, Request, Pipeline, Segment, Policy
@@ -7,13 +7,21 @@ Package layout:
     agentperm.rules     — string/dict ↔ Rule
     agentperm.policy    — file ↔ Policy, bundled templates
     agentperm.validate  — policy linting
-    agentperm.adapters  — AgentAdapter ABC + Claude/Codex/Opencode/Gemini/Kiro
+    agentperm.adapters  — AgentAdapter ABC and host implementations
     agentperm.cli       — api, install, uninstall, import, init, validate, why, check, edit
 """
 
 from __future__ import annotations
 
-from .adapters import ADAPTERS, ClaudeAdapter, CodexAdapter, GeminiAdapter, KiroAdapter, OpencodeAdapter
+from .adapters import (
+    ADAPTERS,
+    AntigravityAdapter,
+    ClaudeAdapter,
+    CodexAdapter,
+    GeminiAdapter,
+    KiroAdapter,
+    OpencodeAdapter,
+)
 from .adapters.base import AgentAdapter
 from .cli import agentperm_bypass_dir, coerce_for_pane_bypass, coerce_for_permission_mode, main
 from .domain import (
@@ -78,6 +86,7 @@ __all__ = [
     "POLICY_FILENAME",
     "AgentAdapter",
     "AgentName",
+    "AntigravityAdapter",
     "BashCommand",
     "BashOption",
     "CapturedSql",

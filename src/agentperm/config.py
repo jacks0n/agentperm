@@ -9,7 +9,7 @@ DEFAULT_TEMPLATES: tuple[str, ...] = ("safety-baseline", "file-inspection", "git
 
 BRIDGE_HOOK_MARKER = "agentperm"
 # Claude, Codex and Kiro use seconds; Gemini uses milliseconds.
-HOOK_TIMEOUTS: dict[str, int] = {"claude": 30, "codex": 30, "gemini": 30_000, "kiro": 30}
+HOOK_TIMEOUTS: dict[str, int] = {"claude": 30, "codex": 30, "gemini": 30_000, "kiro": 30, "antigravity": 30}
 
 RULESYNC_DIR = ".rulesync"
 RULESYNC_HOOKS_PATH = ".rulesync/hooks.json"

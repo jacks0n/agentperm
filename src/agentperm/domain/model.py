@@ -33,6 +33,7 @@ class AgentName(StrEnum):
     Codex = "codex"
     Opencode = "opencode"
     Gemini = "gemini"
+    Antigravity = "antigravity"
     Kiro = "kiro"
 
 

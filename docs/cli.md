@@ -22,13 +22,14 @@ agentperm install [--mode auto|rulesync|direct] [--dry-run]
 
 `install` runs in one of two modes; `--mode auto` (the default) picks based on whether `~/.rulesync/` exists.
 
-**Rulesync mode** — when `~/.rulesync/` exists, hook entries are merged into `~/.rulesync/hooks.json` under each agent's block (`claudecode`, `codexcli`, `geminicli`). You re-run `rulesync` afterwards to regenerate per-tool configs from this source of truth. OpenCode and Kiro are still installed directly because Rulesync has no matching integration schema. The Codex `[features].hooks` flag is Rulesync's responsibility, not agentperm's.
+**Rulesync mode** — when `~/.rulesync/` exists, hook entries are merged into `~/.rulesync/hooks.json` under each agent's block (`claudecode`, `codexcli`, `geminicli`). You re-run `rulesync` afterwards to regenerate per-tool configs from this source of truth. Antigravity, OpenCode, and Kiro are installed directly. The Codex `[features].hooks` flag is Rulesync's responsibility.
 
 **Direct mode** — bypasses rulesync entirely:
 
 - **Claude Code:** appends a `PreToolUse` hook to `~/.claude/settings.json` (matcher `*`). Strips any spurious agentperm entry that ended up in `PermissionRequest` (Claude doesn't fire that event).
 - **Codex CLI:** appends `PreToolUse` and `PermissionRequest` hooks with matcher `.*` to `~/.codex/hooks.json`, and enables `[features].hooks = true` in `~/.codex/config.toml`.
 - **Gemini CLI:** appends a `BeforeTool` hook to `~/.gemini/settings.json` (matcher `.*`).
+- **Antigravity:** installs a `PreToolUse` hook in `~/.gemini/config/hooks.json` in either mode.
 - **OpenCode:** writes `~/.config/opencode/plugins/agentperm.js` with pre-execution and permission hooks — always, regardless of mode.
 - **Kiro:** merges `PreToolUse` into existing global and workspace custom-agent files and writes
   `~/.kiro/hooks/agentperm.json`; this is direct in every mode.
@@ -56,7 +57,7 @@ The inverse of `install`: removes every hook entry the installer wrote and nothi
 agentperm uninstall [--mode auto|rulesync|direct] [--dry-run]
 ```
 
-- Claude / Codex / Gemini: agentperm entries are stripped from the hook configs; containers left
+- Claude / Codex / Gemini / Antigravity: agentperm entries are stripped from the hook configs; containers left
   empty are deleted, so an install/uninstall round trip restores the original file.
 - Codex's `[features].hooks = true` in `config.toml` is deliberately left alone — it is inert
   without hook entries and other tools may rely on it.

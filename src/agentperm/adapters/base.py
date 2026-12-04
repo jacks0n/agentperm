@@ -364,7 +364,7 @@ def strip_rulesync_hooks(*, block: str, keys: list[str], dry_run: bool) -> list[
     return _write_json_if_changed(path, before, after, dry_run=dry_run)
 
 
-def strip_nested_hooks(path: Path, *, events: list[str], dry_run: bool) -> list[Path]:
+def strip_nested_hooks(path: Path, *, events: list[str], dry_run: bool, section: str = "hooks") -> list[Path]:
     """Remove bridge groups from a Claude-style ``hooks.<Event>`` config file.
 
     Never creates the file or the ``hooks`` section. Event lists and the
@@ -374,7 +374,7 @@ def strip_nested_hooks(path: Path, *, events: list[str], dry_run: bool) -> list[
         return []
     before = read_json(path)
     after: JsonObject = deepcopy(before)
-    hooks_section = after.get("hooks")
+    hooks_section = after.get(section)
     if not isinstance(hooks_section, dict):
         return []
     for event_name in events:
@@ -387,7 +387,7 @@ def strip_nested_hooks(path: Path, *, events: list[str], dry_run: bool) -> list[
         else:
             del hooks_section[event_name]
     if not hooks_section:
-        del after["hooks"]
+        del after[section]
     return _write_json_if_changed(path, before, after, dry_run=dry_run)
 
 
@@ -398,6 +398,7 @@ def merge_nested_hooks(
     strip: list[str],
     agent_name: str,
     dry_run: bool,
+    section: str = "hooks",
 ) -> list[Path]:
     """Merge bridge groups into a Claude-style ``hooks.<Event>`` config file.
 
@@ -409,7 +410,7 @@ def merge_nested_hooks(
     """
     before = read_json(path)
     after: JsonObject = deepcopy(before)
-    hooks_section = _section(after, "hooks")
+    hooks_section = _section(after, section)
     for event_name, matcher in add:
         current = _ensure_list(hooks_section, event_name)
         passthrough = _nested_passthrough(current)

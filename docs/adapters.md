@@ -181,6 +181,18 @@ at the pre-execution stage.
 
 OpenCode's tool ids and permission keys (`read`, `grep`, `edit`, …) resolve to [capabilities](capabilities.md#tool-capabilities) both when importing native rules and when parsing hook payloads. The plugin also records configured MCP server names so an underscore-qualified OpenCode tool can be separated without guessing at underscores in the server name. The policy file uses one canonical naming convention across all adapters.
 
+## Antigravity
+
+`agentperm install` writes the `agentperm` hook group to `~/.gemini/config/hooks.json` for the
+Antigravity app, CLI, and IDE. `PreToolUse` checks shell commands, file reads and writes, web
+searches, and MCP calls with an identifiable server and tool. Eager MCP names with multiple
+underscores defer to Antigravity. Default lazy-loaded MCP calls supply the server and tool
+separately and support underscores in either name.
+
+Agentperm maps Allow to `auto_approve` (which honors explicit Antigravity rules), Ask to
+`force_ask`, Deny to `deny`, and NoOpinion to `allow` (which delegates to Antigravity).
+[Google Antigravity hook reference](https://antigravity.google/docs/hooks#pretooluse)
+
 ## Gemini CLI
 
 **Hook:** `BeforeTool` in `~/.gemini/settings.json`, matcher `.*`, timeout `30000` ms. In rulesync mode, the entry is merged into `geminicli.hooks.preToolUse` of `~/.rulesync/hooks.json` (rulesync maps `preToolUse` → Gemini's `BeforeTool` event when it materialises per-tool configs); the embedded hook command still uses `--event BeforeTool` since that's what Gemini fires at runtime. Gemini's hook timeout is in milliseconds, unlike Claude/Codex which use seconds. `uninstall` strips the `BeforeTool` entry.

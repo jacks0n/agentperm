@@ -12,6 +12,7 @@ import pytest
 from agentperm import (
     AgentAdapter,
     AgentName,
+    AntigravityAdapter,
     BashCommand,
     BashOption,
     ClaudeAdapter,
@@ -125,6 +126,20 @@ def test_claude_parse_non_bash_tool_event() -> None:
             GeminiAdapter(),
             "BeforeTool",
             {"tool_name": "mcp_coderift_open_repository", "tool_input": {"path": "/workspace"}},
+        ),
+        (
+            AntigravityAdapter(),
+            "PreToolUse",
+            {
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "args": {
+                        "ServerName": "coderift",
+                        "ToolName": "open_repository",
+                        "Arguments": {"path": "/workspace"},
+                    },
+                },
+            },
         ),
         (
             OpencodeAdapter(),

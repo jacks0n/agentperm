@@ -398,7 +398,7 @@ def _with_cwd(request: Request, cwd: Path) -> Request:
 def effective_event(event: str, payload: JsonObject) -> str:
     if event != "auto":
         return event
-    payload_event = payload.get("hook_event_name")
+    payload_event = payload.get("hook_event_name", payload.get("hookEventName"))
     return payload_event if isinstance(payload_event, str) else event
 
 

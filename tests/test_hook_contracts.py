@@ -48,6 +48,7 @@ HOOKS = (
     Hook("claude", "PreToolUse", "Bash"),
     Hook("codex", "PermissionRequest", "Bash"),
     Hook("gemini", "BeforeTool", "run_shell_command"),
+    Hook("antigravity", "PreToolUse", "run_command"),
     Hook("kiro", "preToolUse", "shell"),
     Hook("opencode", "tool.execute.before", "bash"),
 )
@@ -178,6 +179,11 @@ def _file_cases(relative_path: str) -> tuple[FileCase, ...]:
         FileCase(Hook("codex", "PermissionRequest", "apply_patch"), {"command": patch}),
         FileCase(Hook("gemini", "BeforeTool", "write_file"), {"file_path": absolute, "content": "new"}),
         FileCase(Hook("gemini", "BeforeTool", "replace"), dict(edit)),
+        FileCase(Hook("antigravity", "PreToolUse", "write_file"), {"Path": relative_path, "Content": "new"}),
+        FileCase(
+            Hook("antigravity", "PreToolUse", "edit_file"),
+            {"Path": relative_path, "Target": "old", "Replacement": "new"},
+        ),
         FileCase(Hook("kiro", "preToolUse", "fs_write"), {"command": "create", "path": absolute, "file_text": "new"}),
         FileCase(Hook("kiro", "preToolUse", "str_replace"), {"path": absolute, "oldStr": "old", "newStr": "new"}),
         FileCase(Hook("kiro", "preToolUse", "delete_file"), {"targetFile": absolute}),
@@ -192,13 +198,20 @@ def _file_cases(relative_path: str) -> tuple[FileCase, ...]:
     )
 
 
-def _run_tool_hook(policy: str, hook: Hook, tool_input: dict[str, object]) -> HookResult:
-    payload = {
-        "cwd": REQUEST_CWD,
-        "hook_event_name": hook.event,
-        "tool_name": hook.tool_name,
-        "tool_input": tool_input,
-    }
+def _run_tool_hook(policy: str, hook: Hook, tool_input: dict[str, object], *, autodetect: bool = False) -> HookResult:
+    if hook.agent == "antigravity":
+        payload = {
+            "cwd": REQUEST_CWD,
+            "hookEventName": hook.event,
+            "toolCall": {"name": hook.tool_name, "args": tool_input},
+        }
+    else:
+        payload = {
+            "cwd": REQUEST_CWD,
+            "hook_event_name": hook.event,
+            "tool_name": hook.tool_name,
+            "tool_input": tool_input,
+        }
     env = dict(os.environ)
     env.update(
         {
@@ -210,8 +223,9 @@ def _run_tool_hook(policy: str, hook: Hook, tool_input: dict[str, object]) -> Ho
             "ZELLIJ_SESSION_NAME": "",
         }
     )
+    agent, event = ("auto", "auto") if autodetect else (hook.agent, hook.event)
     completed = subprocess.run(
-        [str(AGENTPERM), "check", "--agent", hook.agent, "--event", hook.event],
+        [str(AGENTPERM), "check", "--agent", agent, "--event", event],
         input=json.dumps(payload),
         text=True,
         capture_output=True,
@@ -222,7 +236,14 @@ def _run_tool_hook(policy: str, hook: Hook, tool_input: dict[str, object]) -> Ho
 
 
 def _run_hook(policy: str, hook: Hook, command: str) -> HookResult:
-    return _run_tool_hook(policy, hook, {"command": command})
+    return _run_tool_hook(policy, hook, {"CommandLine" if hook.agent == "antigravity" else "command": command})
+
+
+def test_antigravity_auto_detection_defers_unmatched_tool() -> None:
+    hook = Hook("antigravity", "PreToolUse", "ask_question")
+    result = _run_tool_hook("allow", hook, {}, autodetect=True)
+    assert result.returncode == 0, result.stderr
+    assert result.output() == {"decision": "allow"}
 
 
 def _run_every_hook(policy: str, command: str) -> tuple[HookResult, ...]:
@@ -261,6 +282,13 @@ def _assert_external_decision(result: HookResult, decision: str) -> None:
         codex_decision = hook_output.get("decision")
         assert isinstance(codex_decision, dict)
         assert codex_decision.get("behavior") == decision
+        return
+
+    if agent == "antigravity":
+        assert result.returncode == 0, result.stderr
+        assert isinstance(output, dict)
+        expected = {"allow": "auto_approve", "ask": "force_ask", "deny": "deny"}
+        assert output.get("decision") == expected[decision]
         return
 
     if agent == "gemini":

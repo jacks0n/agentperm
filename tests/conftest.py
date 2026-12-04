@@ -36,6 +36,7 @@ def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Also stubs ``shutil.which`` so the bridge command embedded in hook entries
     is deterministic across machines.
     """
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
     monkeypatch.setattr(ClaudeAdapter, "settings_path", tmp_path / ".claude/settings.json")
     monkeypatch.setattr(CodexAdapter, "hooks_path", tmp_path / ".codex/hooks.json")
     monkeypatch.setattr(CodexAdapter, "config_path", tmp_path / ".codex/config.toml")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..domain import AgentName, JsonObject, agent_tool_names
+from .antigravity import AntigravityAdapter
 from .base import AgentAdapter
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
@@ -19,12 +20,15 @@ ADAPTERS: dict[AgentName, AgentAdapter] = {
     AgentName.Opencode: OpencodeAdapter(),
     AgentName.Gemini: GeminiAdapter(),
     AgentName.Kiro: KiroAdapter(),
+    AgentName.Antigravity: AntigravityAdapter(),
 }
 
 
 def select_adapter(agent: AgentName, event: str, payload: JsonObject) -> AgentAdapter:
     if agent is not AgentName.Auto:
         return ADAPTERS[agent]
+    if isinstance(payload.get("toolCall"), dict):
+        return ADAPTERS[AgentName.Antigravity]
     # Kiro's hook event names are lower camel case. Prefer this unambiguous
     # signal before inspecting tool names shared with Gemini (for example
     # ``glob`` and ``web_fetch``). Shared names resolve identically either way.
@@ -49,6 +53,7 @@ def select_adapter(agent: AgentName, event: str, payload: JsonObject) -> AgentAd
 __all__ = [
     "ADAPTERS",
     "AgentAdapter",
+    "AntigravityAdapter",
     "ClaudeAdapter",
     "CodexAdapter",
     "GeminiAdapter",

@@ -8,20 +8,20 @@ not available from that host or adapter.
 
 ## Policy coverage
 
-| Capability | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro |
-|---|---:|---:|---:|---:|---:|
-| Structural Shell rules | ✓ `Bash` | ◐ `Bash`; per-call workdir unavailable to hooks | ✓ `bash` | ✓ shell tools | ✓ shell aliases |
-| [Tool capabilities](#tool-capabilities) | ✓ | ◐ Codex text reads use its shell | ✓ | ✓ | ✓ CLI and IDE |
-| Canonical `MCP(server.tool)` rules | ✓ | ✓ | ✓ config-aware shim | ✓ | ✓ |
-| Scoped `Read` | ✓ | ◐ `view_image` and pre-0.129 file tools | ✓ | ✓ | ✓ |
-| Semantic `Write` | ✓ | ✓ patch add/update/delete/move | ✓ | ✓ | ✓ |
-| Multi-file/move aggregation | — native calls are individual | ✓ | ✓ for patchText | — native calls are individual | — native call has one path |
-| `Python(readonly)` for shell calls | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Semantic SQL captures in Shell/Python | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Layered policy precedence | ✓ shared engine | ✓ shared engine | ✓ shared engine | ✓ shared engine | ✓ shared engine |
-| Native-policy import | ✓ | ✓ | ✓ | — | ✓ |
-| Direct installation | ✓ | ✓ | ✓ plugin | ✓ | ✓ |
-| Rulesync installation | ✓ | ✓ | — plugin remains direct | ✓ | ◐ mode ignored; direct hooks |
+| Capability | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro | Antigravity |
+|---|---:|---:|---:|---:|---:|---:|
+| Structural Shell rules | ✓ `Bash` | ◐ `Bash`; per-call workdir unavailable to hooks | ✓ `bash` | ✓ shell tools | ✓ shell aliases | ✓ `run_command` |
+| [Tool capabilities](#tool-capabilities) | ✓ | ◐ Codex text reads use its shell | ✓ | ✓ | ✓ CLI and IDE | ✓ |
+| Canonical `MCP(server.tool)` rules | ✓ | ✓ | ✓ config-aware shim | ✓ | ✓ | ◐ lazy calls + single-`_` eager names |
+| Scoped `Read` | ✓ | ◐ `view_image` and pre-0.129 file tools | ✓ | ✓ | ✓ | ✓ |
+| Semantic `Write` | ✓ | ✓ patch add/update/delete/move | ✓ | ✓ | ✓ | ✓ |
+| Multi-file/move aggregation | — native calls are individual | ✓ | ✓ for patchText | — native calls are individual | — native call has one path | — native calls are individual |
+| `Python(readonly)` for shell calls | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Semantic SQL captures in Shell/Python | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Layered policy precedence | ✓ shared engine | ✓ shared engine | ✓ shared engine | ✓ shared engine | ✓ shared engine | ✓ shared engine |
+| Native-policy import | ✓ | ✓ | ✓ | — | ✓ | — |
+| Direct installation | ✓ | ✓ | ✓ plugin | ✓ | ✓ | ✓ |
+| Rulesync installation | ✓ | ✓ | — plugin remains direct | ✓ | ◐ mode ignored; direct hooks | ◐ mode ignored; direct hooks |
 
 “All tools” means every tool event the host sends to the installed hook. It does not include actions
 that bypass the host hook system.
@@ -39,16 +39,16 @@ SQL captures use SQLGlot plus explicit dialect policy and fail closed on opaque 
 
 ## Enforcement behavior
 
-| Behavior | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro |
-|---|---|---|---|---|---|
-| Hook stage | PreToolUse | PreToolUse + PermissionRequest | tool.execute.before + permission.ask | BeforeTool | PreToolUse |
-| Allow | explicit pre-approval | emitted at PermissionRequest | permission hook approves; pre-hook is deny-only | explicit allow | exit 0 / host proceeds |
-| Ask | native prompt | falls through to native prompt | falls through to native prompt | host API cannot request approval; blocks with an approval-required reason | structured ask |
-| Deny | pre-execution block | PreToolUse veto; PermissionRequest also denies | pre-execution exception; permission hook also denies | pre-execution block | structured deny |
-| No opinion | native flow | native flow | native flow | native flow | exit 0 / native flow |
-| Recognized malformed operation | generic payload defers | unparseable patch denies | unparseable patch denies | generic payload defers | missing shell command asks/blocks |
-| Host bypass | Claude `bypassPermissions` makes agentperm defer entirely | full-auto skips prompts; PreToolUse Deny preserved | none in payload | none in payload | none in payload |
-| Pane bypass | Ask/NoOpinion → Allow; Deny preserved | same | same | same | same |
+| Behavior | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro | Antigravity |
+|---|---|---|---|---|---|---|
+| Hook stage | PreToolUse | PreToolUse + PermissionRequest | tool.execute.before + permission.ask | BeforeTool | PreToolUse | PreToolUse |
+| Allow | explicit pre-approval | emitted at PermissionRequest | permission hook approves; pre-hook is deny-only | explicit allow | exit 0 / host proceeds | `auto_approve` (honors explicit Antigravity rules) |
+| Ask | native prompt | falls through to native prompt | falls through to native prompt | host API cannot request approval; blocks with an approval-required reason | structured ask | `force_ask` |
+| Deny | pre-execution block | PreToolUse veto; PermissionRequest also denies | pre-execution exception; permission hook also denies | pre-execution block | structured deny | `deny` |
+| No opinion | native flow | native flow | native flow | native flow | exit 0 / native flow | `allow` (delegates to Antigravity) |
+| Recognized malformed operation | generic payload defers | unparseable patch denies | unparseable patch denies | generic payload defers | missing shell command asks/blocks | missing `CommandLine` denies |
+| Host bypass | Claude `bypassPermissions` makes agentperm defer entirely | full-auto skips prompts; PreToolUse Deny preserved | none in payload | none in payload | none in payload | none in payload |
+| Pane bypass | Ask/NoOpinion → Allow; Deny preserved | same | same | same | same | same |
 
 Gemini cannot preserve the interactive distinction between Ask and Deny through its current
 pre-tool hook contract. Kiro receives distinct structured permission decisions and rationales.
@@ -60,15 +60,15 @@ below, including names from older host releases, before a rule is matched. A nat
 not listed (subagents, todo lists, plan mode, …) matches no rule except `"*"`, so the host decides
 it. The table is `src/agentperm/domain/tools.py`; a test keeps this page in step with it.
 
-| Capability | Claude Code | Codex CLI | Gemini CLI | OpenCode | Kiro |
-|---|---|---|---|---|---|
-| `Read` | `Read`, `NotebookRead`, `Glob`, `Grep`, `LS` | `view_image`, `read_file`, `list_dir`, `grep_files` | `read_file`, `read_many_files`, `list_directory`, `glob`, `grep_search`, `search_file_content` | `read`, `list`, `glob`, `grep` | `read`, `fs_read`, `fsRead`, `glob`, `grep`, `read_file`, `readFile`, `read_files`, `readMultipleFiles`, `read_code`, `readCode`, `list_directory`, `listDirectory`, `file_search`, `fileSearch`, `grep_search`, `grepSearch` |
-| `Write` | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | `apply_patch` | `write_file`, `replace` | `edit`, `write`, `multiedit`, `apply_patch`, `patch` | `write`, `fs_write`, `fsWrite`, `fs_append`, `fsAppend`, `str_replace`, `strReplace`, `edit_code`, `editCode`, `semantic_rename`, `smart_relocate`, `delete_file`, `deleteFile` |
-| `WebFetch` | `WebFetch` | — | `web_fetch` | `webfetch` | `web_fetch`, `webFetch` |
-| `WebSearch` | `WebSearch` | — hosted, not hooked | `google_web_search` | `websearch` | `web_search`, `webSearch`, `remote_web_search` |
-| `Skill` | `Skill` | — | `activate_skill` | `skill` | — |
-| `AWS` / `Code` / `Knowledge` | — | — | — | — | `aws`, `use_aws`, `useAws` / `code` / `knowledge` |
-| Shell rules | `Bash` | `Bash` | `run_shell_command` | `bash` | `shell`, `execute_bash`, `execute_cmd`, `executeBash`, `executeCmd`, `run_command`, `runCommand` |
+| Capability | Claude Code | Codex CLI | Gemini CLI | OpenCode | Kiro | Antigravity |
+|---|---|---|---|---|---|---|
+| `Read` | `Read`, `NotebookRead`, `Glob`, `Grep`, `LS` | `view_image`, `read_file`, `list_dir`, `grep_files` | `read_file`, `read_many_files`, `list_directory`, `glob`, `grep_search`, `search_file_content` | `read`, `list`, `glob`, `grep` | `read`, `fs_read`, `fsRead`, `glob`, `grep`, `read_file`, `readFile`, `read_files`, `readMultipleFiles`, `read_code`, `readCode`, `list_directory`, `listDirectory`, `file_search`, `fileSearch`, `grep_search`, `grepSearch` | `read_file` |
+| `Write` | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | `apply_patch` | `write_file`, `replace` | `edit`, `write`, `multiedit`, `apply_patch`, `patch` | `write`, `fs_write`, `fsWrite`, `fs_append`, `fsAppend`, `str_replace`, `strReplace`, `edit_code`, `editCode`, `semantic_rename`, `smart_relocate`, `delete_file`, `deleteFile` | `write_file`, `edit_file` |
+| `WebFetch` | `WebFetch` | — | `web_fetch` | `webfetch` | `web_fetch`, `webFetch` | — |
+| `WebSearch` | `WebSearch` | — hosted, not hooked | `google_web_search` | `websearch` | `web_search`, `webSearch`, `remote_web_search` | `search_web` |
+| `Skill` | `Skill` | — | `activate_skill` | `skill` | — | — |
+| `AWS` / `Code` / `Knowledge` | — | — | — | — | `aws`, `use_aws`, `useAws` / `code` / `knowledge` | — |
+| Shell rules | `Bash` | `Bash` | `run_shell_command` | `bash` | `shell`, `execute_bash`, `execute_cmd`, `executeBash`, `executeCmd`, `run_command`, `runCommand` | `run_command` |
 
 PowerShell (Claude `PowerShell`, Kiro `execute_pwsh`/`executePwsh`) is never analysed as a POSIX
 shell command: it always asks. Since 0.129 Codex performs textual file reads, listing, and search
@@ -97,6 +97,7 @@ write files must be constrained by their Shell rules or an external sandbox.
 - OpenCode always uses `~/.config/opencode/plugins/agentperm.js` because Rulesync has no matching
   plugin schema.
 - Kiro installs its custom-agent and standalone hooks directly regardless of selected mode.
+- Antigravity installs its global hook directly in both modes.
 - Import is additive and writes only the global agentperm policy. Native files remain unchanged.
 
 Exact payloads and response envelopes are in [adapter notes](adapters.md). Operational paths are in

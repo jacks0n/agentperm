@@ -12,6 +12,7 @@ from tomlkit.items import Table
 
 import agentperm
 from agentperm import (
+    AntigravityAdapter,
     ClaudeAdapter,
     CodexAdapter,
     GeminiAdapter,
@@ -21,6 +22,55 @@ from agentperm import (
 from agentperm.adapters.base import is_bridge_hook
 from agentperm.cli import resolve_install_mode
 from tests.json_support import array_at, decode_object, json_at, object_at, text_at
+
+# ---- Install: Antigravity ------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", (InstallMode.Direct, InstallMode.Rulesync))
+def test_antigravity_install_round_trip_preserves_other_hook_groups(fake_home: Path, mode: InstallMode) -> None:
+    path = fake_home / ".gemini/config/hooks.json"
+    path.parent.mkdir(parents=True)
+    original = {"lint": {"PostToolUse": [{"matcher": "*", "hooks": [{"command": "lint"}]}]}}
+    path.write_text(json.dumps(original))
+    adapter = AntigravityAdapter()
+    assert adapter.install(mode, dry_run=True) == [path]
+    assert decode_object(path.read_text()) == original
+    assert adapter.install(mode) == [path]
+    installed = decode_object(path.read_text())
+    assert installed["lint"] == original["lint"]
+    assert array_at(installed, "agentperm", "PreToolUse") == [
+        {
+            "matcher": "*",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": "/abs/agentperm check --agent antigravity --event PreToolUse",
+                    "timeout": 30,
+                }
+            ],
+        }
+    ]
+    assert adapter.install(mode) == []
+    assert adapter.uninstall(mode) == [path]
+    assert decode_object(path.read_text()) == original
+
+
+def test_antigravity_install_warns_when_hook_group_is_disabled(
+    fake_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = fake_home / ".gemini/config/hooks.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"agentperm": {"enabled": False}}))
+    adapter = AntigravityAdapter()
+
+    assert adapter.install(InstallMode.Direct) == [path]
+    installed = decode_object(path.read_text())
+    assert object_at(installed, "agentperm")["enabled"] is False
+    assert "agentperm.enabled = false" in capsys.readouterr().err
+
+    assert adapter.install(InstallMode.Direct) == []
+    assert "agentperm.enabled = false" in capsys.readouterr().err
+
 
 # ---- Install: Claude ------------------------------------------------------
 
