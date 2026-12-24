@@ -137,36 +137,58 @@ Codex's allow-list lives in `.rules` files using a `prefix_rule(pattern=[...], d
 
 ## OpenCode
 
-**Plugin:** `~/.config/opencode/plugins/agentperm.js`. OpenCode runs JavaScript plugins; agentperm ships a tiny shim that shells out to the Python binary. The plugin is always installed directly regardless of mode — rulesync has no schema for `permission.ask` plugins. The shim's `const bridge = "..."` is filled in with the absolute path to `agentperm` resolved at install time, so GUI launches with sparse `PATH` still find it. `uninstall` deletes the shim, but only when its content is recognizably agentperm's own; anything else stays put with a warning.
+**Plugin:** `~/.config/opencode/plugins/agentperm.js`, for OpenCode 2 and for OpenCode 1.18.29 or
+newer. It is tested with 2.2.7; older 2.x releases lack some of the permission events described
+below. It shells out to the Python binary, whose absolute path is resolved at install time so GUI
+launches with a sparse `PATH` still find it. It is always installed directly: rulesync has no schema
+for OpenCode's permission hooks. `uninstall` deletes the file only when it is recognizably
+agentperm's own; anything else stays put with a warning. OpenCode loads plugins at startup, and
+skips one that fails to load without telling you.
 
-**Plugin events:** `tool.execute.before` and `permission.ask`. The pre-execution event runs for every
-tool and throws on `Deny`, which blocks edits even when OpenCode's native permission is configured
-to allow them. The permission event remains as the approval/deny integration for calls that enter
-OpenCode's native permission flow.
+One file serves both versions: OpenCode 2 calls the default export's `setup`, OpenCode 1 its `server`.
 
-`tool.execute.before` is deliberately deny-only: Allow, Ask, and NoOpinion leave execution flow
-untouched. `permission.ask` emits Allow, Ask, or Deny to the host when its native permission flow is
-active. Patch payloads are translated from `tool_input.patchText`; an unparseable mutation is denied
-at the pre-execution stage.
+| | OpenCode 2 | OpenCode 1 |
+|---|---|---|
+| Every tool call, before it runs | `execute.before`: throws on Deny | `tool.execute.before`: throws on Deny |
+| Allow and Ask | `evaluate`: sets the permission effect | not enforced |
+
+OpenCode 1 never calls its `permission.ask` hook, so there its own permissions decide everything
+that agentperm does not deny.
+
+Both versions fail closed: when the policy check crashes, times out, or returns an invalid verdict,
+the tool is blocked with an `agentperm:` reason.
+
+**OpenCode 2 details**
+
+- `execute.before` also covers subagents and the MCP calls that Code Mode makes inside `execute`.
+- `evaluate` runs after OpenCode's own rules and before any prompt. It overrides `allow`, `ask` and
+  saved "Always allow" approvals, but a native `deny` is final. It describes a shell command only as
+  separate parts, so the plugin applies the verdict it reached on the whole command.
+- MCP calls and web fetches are judged by the input in the permission request, because Code Mode runs
+  many under one call ID and a fetch can be redirected. OpenCode cannot prompt for a redirect, so
+  Ask blocks it.
+- A read is judged again when OpenCode opens a similarly named file because the requested one is
+  missing.
+- OpenCode requests no permission for a shell command that only changes directory, so the plugin
+  requests it when the policy says Ask. Early 2.0 releases have no API for that and block it.
+- An MCP tool's server and name come from OpenCode's tool list. Tools of servers whose names differ
+  only in punctuation are blocked, because OpenCode cannot tell them apart. OpenCode 1 has no list,
+  so there the longest configured server name that matches the tool's prefix is assumed.
+- `external_directory` requests are left to OpenCode.
+- A shell call's `workdir` selects the policy, as it does the directory the command runs in.
+- `opencode run` has nobody to ask, so OpenCode rejects Ask.
+- [Pane bypass](cli.md#pane-bypass) does not apply. One background process serves the sessions of
+  every pane, so it cannot tell which pane a request came from.
 
 **Pre-execution payload (synthetic — assembled by the plugin):**
 ```json
 {
   "cwd": "<directory>",
   "hook_event_name": "tool.execute.before",
-  "tool_name": "bash" | "edit" | "write" | "apply_patch" | "<tool>",
-  "tool_input": { "command": "...", "filePath": "...", "patchText": "..." }
-}
-```
-
-**Permission payload (synthetic — assembled by the plugin):**
-```json
-{
-  "cwd": "<directory>",
-  "hook_event_name": "permission.ask",
-  "permission": { "type": "bash" | "<tool>", "metadata": { "command": "..." } },
-  "tool_name": "<type>",
-  "tool_input": "<metadata or permission>"
+  "tool_name": "shell" | "bash" | "edit" | "write" | "patch" | "<tool>",
+  "tool_input": { "command": "...", "path": "...", "patchText": "..." },
+  "mcp_server": "<configured server name, for MCP tools>",
+  "mcp_tool": "<the server's own name for the tool, from OpenCode 2>"
 }
 ```
 
@@ -175,7 +197,16 @@ at the pre-execution stage.
 { "status": "allow" | "ask" | "deny", "reason": "<rationale>" }
 ```
 
-`NoOpinion` emits `{}` and the plugin leaves OpenCode's `output.status` untouched, so the native UI takes over.
+`NoOpinion` emits `{}` and the plugin leaves OpenCode's decision untouched. OpenCode 2 allows every
+tool unless its own `permissions` say otherwise, so a command no rule matches runs without a prompt.
+To be asked about those instead, set OpenCode's own default in `~/.config/opencode/opencode.json`:
+
+```json
+{ "permission": { "bash": "ask", "edit": "ask" } }
+```
+
+Commands agentperm allows still run without a prompt, and Deny still blocks. OpenCode's `--auto`
+(`--yolo`) approves every Ask, but never a Deny.
 
 ### Tool name canonicalization
 

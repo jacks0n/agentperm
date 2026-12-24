@@ -573,6 +573,11 @@ def _idna_host(host: str) -> str:
         return host
 
 
+def expand_home(path: str) -> str:
+    """Expand ``~`` and ``~/...`` as the agents do, leaving a name such as ``~draft`` alone."""
+    return posixpath.expanduser(path) if path == "~" or path.startswith("~/") else path
+
+
 def _path_glob_matches(
     pattern: str,
     value: str,
@@ -587,8 +592,8 @@ def _path_glob_matches(
     traversal (``/repo/src/../secrets`` is matched as ``/repo/secrets``). ``cwd`` resolves a
     relative request value; ``path_base`` anchors a relative policy pattern.
     """
-    pattern = pattern.replace("\\", "/")
-    value = value.replace("\\", "/")
+    pattern = expand_home(pattern.replace("\\", "/"))
+    value = expand_home(value.replace("\\", "/"))
     normalized_pattern = posixpath.normpath(pattern)
     resolution_root = cwd if cwd is not None else path_base
     if resolution_root is None:

@@ -30,7 +30,7 @@ agentperm install [--mode auto|rulesync|direct] [--dry-run]
 - **Codex CLI:** appends `PreToolUse` and `PermissionRequest` hooks with matcher `.*` to `~/.codex/hooks.json`, and enables `[features].hooks = true` in `~/.codex/config.toml`.
 - **Gemini CLI:** appends a `BeforeTool` hook to `~/.gemini/settings.json` (matcher `.*`).
 - **Antigravity:** installs a `PreToolUse` hook in `~/.gemini/config/hooks.json` in either mode.
-- **OpenCode:** writes `~/.config/opencode/plugins/agentperm.js` with pre-execution and permission hooks — always, regardless of mode.
+- **OpenCode:** writes `~/.config/opencode/plugins/agentperm.js` with pre-execution and permission hooks — always, regardless of mode. Restart OpenCode afterwards.
 - **Pi:** writes the global extension `~/.pi/agent/extensions/agentperm.ts` — always, regardless of mode.
 - **Kiro:** merges `PreToolUse` into existing global and workspace custom-agent files and writes
   `~/.kiro/hooks/agentperm.json`; this is direct in every mode.
@@ -284,7 +284,7 @@ variable. See [Troubleshooting](troubleshooting.md#1-the-agent-prompted-but-the-
 
 ### Pane bypass
 
-A per-zellij-pane "skip prompts" toggle, analogous to Claude Code's `--dangerously-skip-permissions` but scoped to one pane. Implemented by the [`zellij-plugin/`](../zellij-plugin/README.md) WASM plugin, honored by `check`.
+A per-zellij-pane "skip prompts" toggle, analogous to Claude Code's `--dangerously-skip-permissions` but scoped to one pane. Implemented by the [`zellij-plugin/`](../zellij-plugin/README.md) WASM plugin, honored by `check`. OpenCode is the exception: version 2 sessions share one background process, which does not know their pane, and version 1 has no hook that can allow.
 
 When the focused pane has a flag file present, `check` coerces `Decision.Ask` and `Decision.NoOpinion` to `Allow` for that invocation. `Decision.Deny` is unaffected — deny rules still bite (unlike Claude's own `bypassPermissions`, where agentperm defers entirely). Coercing `NoOpinion` matters because Codex prompts on `NoOpinion` (the empty `{}` envelope falls through to its native flow), so suppressing only `Ask` would leave unknown commands prompting under bypass.
 

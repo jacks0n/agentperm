@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
+from agentperm import parse_pipeline
 from agentperm.adapters.opencode import OpencodeAdapter
-from agentperm.domain import CompoundRequest, InstallMode, RejectedRequest, ShellRequest, ToolRequest
+from agentperm.domain import (
+    CompoundRequest,
+    Decision,
+    InstallMode,
+    Policy,
+    RejectedRequest,
+    ShellRequest,
+    ToolRequest,
+)
 
 
 def test_tool_execute_before_parses_tool_name_and_input() -> None:
@@ -31,9 +41,10 @@ def test_tool_execute_before_parses_tool_name_and_input() -> None:
     )
 
 
-def test_tool_execute_before_parses_bash_with_cwd() -> None:
+@pytest.mark.parametrize("tool", ["shell", "bash"])
+def test_tool_execute_before_parses_shell_with_cwd(tool: str) -> None:
     request = OpencodeAdapter().parse_event(
-        {"cwd": "/workspace", "tool_name": "bash", "tool_input": {"command": "rm generated/client.ts"}},
+        {"cwd": "/workspace", "tool_name": tool, "tool_input": {"command": "rm generated/client.ts"}},
         "tool.execute.before",
     )
 
@@ -100,33 +111,25 @@ def test_tool_execute_before_rejects_unparseable_apply_patch(tool_input: dict[st
     assert isinstance(request, RejectedRequest)
 
 
-def test_install_includes_hard_deny_bridge_and_legacy_permission_hook(
+def test_uninstall_recognizes_the_plugin_from_before_opencode_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plugin_path = tmp_path / "agentperm.js"
     monkeypatch.setattr(OpencodeAdapter, "plugin_path", plugin_path)
-    monkeypatch.setattr("agentperm.adapters.opencode.resolve_bridge_command", lambda: "/opt/agentperm")
-
-    assert OpencodeAdapter().install(InstallMode.Direct) == [plugin_path]
-    source = plugin_path.read_text()
-
-    assert '"tool.execute.before": async (tool, output)' in source
-    assert 'bridgeDecision("tool.execute.before"' in source
-    assert "mcpServers = Object.keys(config.mcp" in source
-    assert "mcp_server: mcpServer?.name" in source
-    assert "tool_name: tool.tool" in source
-    assert "tool_input: output.args" in source
-    assert 'decision?.status === "deny"' in source
-    assert 'throw new Error(decision.reason || "Blocked by agentperm policy")' in source
-    assert '"permission.ask": async (permission, output)' in source
-    assert 'bridgeDecision("permission.ask"' in source
-
-
-def test_uninstall_still_recognizes_updated_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    plugin_path = tmp_path / "agentperm.js"
-    monkeypatch.setattr(OpencodeAdapter, "plugin_path", plugin_path)
-    monkeypatch.setattr("agentperm.adapters.opencode.resolve_bridge_command", lambda: "/opt/agentperm")
-    OpencodeAdapter().install(InstallMode.Direct)
+    plugin_path.write_text(
+        'spawnSync(bridge, ["check", "--agent", "opencode", "--event", event]);\n'
+        "export const AgentBridgePlugin = async (input) => ({});\n"
+    )
 
     assert OpencodeAdapter().uninstall(InstallMode.Direct) == [plugin_path]
     assert not plugin_path.exists()
+
+
+def test_opencode_import_keeps_shell_patterns_exact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "opencode.json"
+    config.write_text(json.dumps({"permission": {"shell": {"git status": "allow", "git log *": "allow"}}}))
+    monkeypatch.setattr(OpencodeAdapter, "config_path", config)
+    policy = Policy(allow=tuple(rule for _, rule in OpencodeAdapter().import_native_rules()))
+    commands = ["git status", "git status -s", "git log", "git log -p"]
+    decisions = [policy.decide(ShellRequest(parse_pipeline(command))).decision for command in commands]
+    assert decisions == [Decision.Allow, Decision.NoOpinion, Decision.Allow, Decision.Allow]

@@ -10,7 +10,7 @@ not available from that host or adapter.
 
 | Capability | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro | Antigravity | Pi |
 |---|---:|---:|---:|---:|---:|---:| ---: |
-| Structural Shell rules | ✓ `Bash` | ◐ `Bash`; per-call workdir unavailable to hooks | ✓ `bash` | ✓ shell tools | ✓ shell aliases | ✓ `run_command` | ✓ `bash` |
+| Structural Shell rules | ✓ `Bash` | ◐ `Bash`; per-call workdir unavailable to hooks | ✓ `shell` / `bash` | ✓ shell tools | ✓ shell aliases | ✓ `run_command` | ✓ `bash` |
 | [Tool capabilities](#tool-capabilities) | ✓ | ◐ Codex text reads use its shell | ✓ | ✓ | ✓ CLI and IDE | ✓ | ✓ |
 | Canonical `MCP(server.tool)` rules | ✓ | ✓ | ✓ config-aware shim | ✓ | ✓ | ◐ lazy calls + single-`_` eager names | ✓ `mcp__server__tool` |
 | Scoped `Read` | ✓ | ◐ `view_image` and pre-0.129 file tools | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -41,14 +41,14 @@ SQL captures use SQLGlot plus explicit dialect policy and fail closed on opaque 
 
 | Behavior | Claude Code | Codex CLI | OpenCode | Gemini CLI | Kiro | Antigravity | Pi |
 |---|---|---|---|---|---|---| --- |
-| Hook stage | PreToolUse | PreToolUse + PermissionRequest | tool.execute.before + permission.ask | BeforeTool | PreToolUse | PreToolUse | `tool_call` extension |
+| Hook stage | PreToolUse | PreToolUse + PermissionRequest | before each tool + permission decision; OpenCode 1 before each tool only | BeforeTool | PreToolUse | PreToolUse | `tool_call` extension |
 | Allow | explicit pre-approval | emitted at PermissionRequest | permission hook approves; pre-hook is deny-only | explicit allow | exit 0 / host proceeds | `auto_approve` (honors explicit Antigravity rules) | tool runs |
 | Ask | native prompt | falls through to native prompt | falls through to native prompt | host API cannot request approval; blocks with an approval-required reason | structured ask | `force_ask` | extension confirm dialog; blocks without UI |
 | Deny | pre-execution block | PreToolUse veto; PermissionRequest also denies | pre-execution exception; permission hook also denies | pre-execution block | structured deny | `deny` | pre-execution block |
 | No opinion | native flow | native flow | native flow | native flow | exit 0 / native flow | `allow` (delegates to Antigravity) | read-only tools run; others use the extension confirm dialog |
-| Recognized malformed operation | generic payload defers | unparseable patch denies | unparseable patch denies | generic payload defers | missing shell command asks/blocks | missing `CommandLine` denies | generic payload defers |
+| Recognized malformed operation | generic payload defers | unparseable patch denies | unparseable patch or failed policy check denies | generic payload defers | missing shell command asks/blocks | missing `CommandLine` denies | generic payload defers |
 | Host bypass | Claude `bypassPermissions` makes agentperm defer entirely | full-auto skips prompts; PreToolUse Deny preserved | none in payload | none in payload | none in payload | none in payload | none in payload |
-| Pane bypass | Ask/NoOpinion → Allow; Deny preserved | same | same | same | same | same | same |
+| Pane bypass | Ask/NoOpinion → Allow; Deny preserved | same | not supported | same | same | same | same |
 
 Gemini cannot preserve the interactive distinction between Ask and Deny through its current
 pre-tool hook contract. Kiro receives distinct structured permission decisions and rationales.
@@ -68,7 +68,7 @@ it. The table is `src/agentperm/domain/tools.py`; a test keeps this page in step
 | `WebSearch` | `WebSearch` | — hosted, not hooked | `google_web_search` | `websearch` | `web_search`, `webSearch`, `remote_web_search` | `search_web` | — |
 | `Skill` | `Skill` | — | `activate_skill` | `skill` | — | — | — |
 | `AWS` / `Code` / `Knowledge` | — | — | — | — | `aws`, `use_aws`, `useAws` / `code` / `knowledge` | — | — |
-| Shell rules | `Bash` | `Bash` | `run_shell_command` | `bash` | `shell`, `execute_bash`, `execute_cmd`, `executeBash`, `executeCmd`, `run_command`, `runCommand` | `run_command` | `bash` |
+| Shell rules | `Bash` | `Bash` | `run_shell_command` | `shell`, `bash` | `shell`, `execute_bash`, `execute_cmd`, `executeBash`, `executeCmd`, `run_command`, `runCommand` | `run_command` | `bash` |
 
 PowerShell (Claude `PowerShell`, Kiro `execute_pwsh`/`executePwsh`, Pi `powershell`) is never analysed as a POSIX
 shell command: it always asks. Since 0.129 Codex performs textual file reads, listing, and search

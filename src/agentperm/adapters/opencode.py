@@ -26,68 +26,148 @@ from ..domain import (
     tool_arguments,
     tool_request,
 )
+from ..domain.tools import SHELL_TOOLS
 from ..fileio import atomic_write, read_json
 from ..shell import parse_pipeline
 from .apply_patch import parse_apply_patch_request
-from .base import (
-    AgentAdapter,
-    resolve_bridge_command,
-)
+from .base import AgentAdapter, resolve_bridge_command
+from .plugin_bridge import PLUGIN_MARKER, plugin_source
 
-_OPENCODE_PLUGIN_TEMPLATE = """import {{ spawnSync }} from "node:child_process";
+# What the plugin exported before it supported OpenCode 2.
+_LEGACY_PLUGIN_EXPORT = "AgentBridgePlugin"
 
-const bridge = {bridge};
-let mcpServers = [];
+# OpenCode 2 calls ``setup`` and OpenCode 1 calls ``server``; each ignores the other.
+_OPENCODE_PLUGIN = r"""
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
-function sanitizedMcpServer(toolName) {{
-  return mcpServers.find((server) => toolName.startsWith(server.sanitized + "_"));
-}}
+const SHELL_TOOLS = new Set(["shell", "bash"]);
+// Tools whose OpenCode 2 permission action differs from their name.
+const PERMISSION_ACTIONS = { write: "edit", patch: "edit" };
+// Finished calls are forgotten at once; this only bounds those interrupted before they finish.
+const MAX_CHECKED_CALLS = 1000;
 
-function bridgeDecision(event, payload) {{
-  const proc = spawnSync(
-    bridge,
-    ["check", "--agent", "opencode", "--event", event],
-    {{ input: JSON.stringify(payload), encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }},
-  );
-  if (proc.status !== 0 || !proc.stdout.trim()) return null;
-  try {{ return JSON.parse(proc.stdout); }} catch {{ return null; }}
-}}
+// OpenCode expands a leading "~" in tool arguments.
+function resolvePath(directory, path) {
+  return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : resolve(directory, path);
+}
 
-export const AgentBridgePlugin = async (input) => ({{
-  config: async (config) => {{
-    mcpServers = Object.keys(config.mcp ?? {{}})
-      .map((name) => ({{ name, sanitized: name.replace(/[^a-zA-Z0-9_-]/g, "_") }}))
-      .sort((left, right) => right.sanitized.length - left.sanitized.length);
-  }},
-  "tool.execute.before": async (tool, output) => {{
-    const mcpServer = sanitizedMcpServer(tool.tool);
-    const decision = bridgeDecision("tool.execute.before", {{
-      cwd: input.directory,
-      hook_event_name: "tool.execute.before",
-      tool_name: tool.tool,
-      tool_input: output.args,
-      mcp_server: mcpServer?.name,
-    }});
-    if (decision?.status === "deny") {{
-      throw new Error(decision.reason || "Blocked by agentperm policy");
-    }}
-  }},
-  "permission.ask": async (permission, output) => {{
-    const mcpServer = sanitizedMcpServer(permission.type);
-    const decision = bridgeDecision("permission.ask", {{
-      cwd: input.directory,
-      hook_event_name: "permission.ask",
-      permission,
-      tool_name: permission.type,
-      tool_input: permission.metadata ?? permission,
-      mcp_server: mcpServer?.name,
-    }});
-    if (decision?.status === "allow" || decision?.status === "deny" || decision?.status === "ask") {{
-      output.status = decision.status;
-    }}
-  }},
-}});
+const toolPrefix = (server) => server.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+function checkTool(directory, { server, name }, tool, input, env) {
+  const workdir = SHELL_TOOLS.has(tool) && typeof input?.workdir === "string" ? input.workdir : "";
+  return checkPolicy("tool.execute.before", {
+    cwd: resolvePath(directory, workdir),
+    tool_name: tool,
+    tool_input: input,
+    mcp_server: server,
+    mcp_tool: name,
+  }, env);
+}
+
+function throwIfDenied(verdict) {
+  if (verdict.status === "deny") throw new Error(verdict.reason || "Blocked by agentperm policy");
+}
+
+// What a permission request covers when that is not simply the input of the call it belongs to.
+function requestedInput(directory, event, checked) {
+  // Code Mode runs many MCP calls and fetches under one call ID, and a fetch can be redirected.
+  if (event.metadata?.input !== undefined) return event.metadata.input;
+  if (event.action === "webfetch") return event.metadata;
+  // OpenCode reads a similarly named file when the requested one is missing.
+  if (event.action === "read" && checked) {
+    const path = resolvePath(directory, event.resources[0]);
+    if (path !== resolvePath(directory, checked.input.path)) return { ...checked.input, path };
+  }
+  return undefined;
+}
+
+function isRedirect(event, checked) {
+  if (event.action !== "webfetch") return false;
+  return event.metadata?.redirectedFrom !== undefined || (checked && event.metadata?.url !== checked.input.url);
+}
+
+// OpenCode requests no permission for these, not even when they redirect output.
+function onlyChangesDirectory(command) {
+  const code = command.replace(/"[^"]*"|'[^']*'|\\[^]/g, "_").replace(/(^|\s)#.*$/gm, "");
+  const parts = code.split(/&&|\|\||[;\n]/).filter((part) => part.trim());
+  return parts.every((part) => /^\s*(cd|chdir|popd|pushd)(\s|$)/.test(part));
+}
+
+async function setup(ctx) {
+  // This process serves sessions from every pane, so the pane that started it must not bypass them all.
+  const { ZELLIJ_PANE_ID, ...env } = process.env;
+  const checkedCalls = new Map();
+  const callKey = (call, action) => JSON.stringify([call.messageID, call.id, action]);
+  const toolKey = (event) => callKey(event, PERMISSION_ACTIONS[event.tool] ?? event.tool);
+  const check = async (tool, input) => {
+    const [tools, { data: servers }] = await Promise.all([ctx.tool.list(), ctx.mcp.list()]);
+    const { name, options } = tools.find(({ id }) => id === tool) ?? {};
+    const owners = servers.map((server) => server.name).filter((server) => toolPrefix(server) === options?.namespace);
+    if (owners.length > 1) {
+      throw new Error(`agentperm: OpenCode cannot tell these MCP servers apart, so rename one: ${owners.join(", ")}`);
+    }
+    return checkTool(ctx.location.directory, { server: owners[0], name }, tool, input, env);
+  };
+
+  await ctx.tool.hook("execute.before", async (event) => {
+    const verdict = await check(event.tool, event.input);
+    throwIfDenied(verdict);
+    checkedCalls.set(toolKey(event), { input: event.input, verdict });
+    if (checkedCalls.size > MAX_CHECKED_CALLS) checkedCalls.delete(checkedCalls.keys().next().value);
+    if (verdict.status === "ask" && event.tool === "shell" && onlyChangesDirectory(event.input.command)) {
+      const { sessionID, agent, messageID, id } = event;
+      const source = { type: "tool", messageID, id };
+      await ctx.permission.assert({ sessionID, agent, action: "shell", resources: [event.input.command], source });
+    }
+  });
+
+  await ctx.tool.hook("execute.after", async (event) => {
+    checkedCalls.delete(toolKey(event));
+  });
+
+  // Runs after OpenCode's own rules, unless they deny, and before it prompts.
+  await ctx.permission.hook("evaluate", async (event) => {
+    if (event.effect === "deny" || event.source?.type !== "tool") return;
+    const checked = checkedCalls.get(callKey(event.source, event.action));
+    const input = requestedInput(ctx.location.directory, event, checked);
+    const isChecked = input === undefined || JSON.stringify(input) === JSON.stringify(checked?.input);
+    const verdict = isChecked ? checked?.verdict : await check(event.action, input);
+    if (!verdict?.status) return;
+    event.effect = verdict.status;
+    if (verdict.status !== "allow") event.message = verdict.reason;
+    // OpenCode never prompts for a redirect: it only stops one that is denied.
+    if (verdict.status === "ask" && isRedirect(event, checked)) {
+      event.effect = "deny";
+      event.message = `${verdict.reason}. A redirect cannot ask for approval, so fetch ${input.url} directly.`;
+    }
+  });
+}
+
+// OpenCode 1 has no working hook to allow or ask, so its own permissions decide everything but Deny.
+async function server({ directory }) {
+  let servers = [];
+  // OpenCode 1 does not say which server a tool belongs to, so assume the longest name that fits.
+  const mcpServer = (tool) =>
+    servers
+      .filter((server) => tool.startsWith(`${toolPrefix(server)}_`))
+      .sort((left, right) => right.length - left.length)[0];
+  return {
+    config: async (config) => {
+      servers = Object.keys(config.mcp ?? {});
+    },
+    "tool.execute.before": async (call, output) => {
+      throwIfDenied(await checkTool(directory, { server: mcpServer(call.tool) }, call.tool, output.args));
+    },
+  };
+}
+
+export default { id: "agentperm", setup, server };
 """
+
+
+def _is_owned_plugin(text: str) -> bool:
+    return PLUGIN_MARKER in text or (_LEGACY_PLUGIN_EXPORT in text and '"--agent", "opencode"' in text)
 
 
 class OpencodeAdapter(AgentAdapter):
@@ -133,7 +213,7 @@ class OpencodeAdapter(AgentAdapter):
             tool_input: JsonObject = tool_input_raw if isinstance(tool_input_raw, dict) else {}
             cwd_raw = payload.get("cwd")
             cwd = Path(cwd_raw) if isinstance(cwd_raw, str) else None
-            if tool_name == "bash":
+            if tool_name in SHELL_TOOLS[AgentName.Opencode]:
                 command = tool_input.get("command")
                 return ShellRequest(
                     parse_pipeline(command if isinstance(command, str) else ""),
@@ -179,14 +259,10 @@ class OpencodeAdapter(AgentAdapter):
     def install(self, mode: InstallMode, *, dry_run: bool = False) -> list[Path]:
         """Always writes the OpenCode plugin shim regardless of ``mode``.
 
-        rulesync has no ``permission.ask`` plugin emitter — there is no schema for
-        it — so the plugin is always installed directly. The plugin embeds the
-        absolute path to ``agentperm`` resolved at install time, JSON-quoted
-        so paths containing backslashes or quotes survive interpolation into a JS
-        string literal.
+        rulesync has no schema for OpenCode's permission hooks, so the plugin is
+        always installed directly.
         """
-        bridge_literal = json.dumps(resolve_bridge_command())
-        contents = _OPENCODE_PLUGIN_TEMPLATE.format(bridge=bridge_literal)
+        contents = plugin_source(AgentName.Opencode, resolve_bridge_command(), _OPENCODE_PLUGIN)
         if self.plugin_path.exists() and self.plugin_path.read_text() == contents:
             return []
         if not dry_run:
@@ -202,8 +278,7 @@ class OpencodeAdapter(AgentAdapter):
         """
         if not self.plugin_path.exists():
             return []
-        text = self.plugin_path.read_text()
-        if "AgentBridgePlugin" not in text or '"--agent", "opencode"' not in text:
+        if not _is_owned_plugin(self.plugin_path.read_text()):
             print(
                 f"warning: {self.plugin_path} does not look like the agentperm plugin; leaving it in place",
                 file=sys.stderr,
@@ -215,10 +290,13 @@ class OpencodeAdapter(AgentAdapter):
 
 
 def _opencode_rule(tool: str, pattern: str) -> Rule | None:
-    if tool == "bash":
+    if tool in SHELL_TOOLS[AgentName.Opencode]:
         if pattern == "*":
             return BashCommand(("**",), trailing_wildcard=True)
-        return BashCommand(tuple(pattern.split()))
+        tokens = tuple(pattern.split())
+        if tokens[-1:] == ("*",):
+            return BashCommand(tokens[:-1], trailing_wildcard=True)
+        return BashCommand(tokens, trailing_wildcard=False)
     native = native_tool(AgentName.Opencode, tool)
     if native is None:
         return None
@@ -242,7 +320,10 @@ def _opencode_mcp_request(
     prefix = f"{sanitized}_"
     if not tool_name.startswith(prefix) or len(tool_name) == len(prefix):
         return None
-    return McpToolRequest(server, tool_name[len(prefix) :], arguments, cwd)
+    # The ID replaces punctuation, so prefer the tool's own name where OpenCode provides it.
+    original_name = payload.get("mcp_tool")
+    name = original_name if isinstance(original_name, str) and original_name else tool_name[len(prefix) :]
+    return McpToolRequest(server, name, arguments, cwd)
 
 
 def _opencode_decision(action: str) -> Decision | None:

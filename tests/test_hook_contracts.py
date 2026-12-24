@@ -51,6 +51,7 @@ HOOKS = (
     Hook("antigravity", "PreToolUse", "run_command"),
     Hook("kiro", "preToolUse", "shell"),
     Hook("opencode", "tool.execute.before", "bash"),
+    Hook("opencode", "tool.execute.before", "shell"),
     Hook("pi", "tool_call", "bash"),
 )
 

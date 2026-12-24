@@ -119,6 +119,9 @@ from .model import (
     basename as basename,
 )
 from .model import (
+    expand_home as expand_home,
+)
+from .model import (
     tool_arguments as tool_arguments,
 )
 from .model import (

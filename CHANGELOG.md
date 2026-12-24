@@ -9,6 +9,24 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Pi adapter: `install` writes the global extension `~/.pi/agent/extensions/agentperm.ts`, which
   checks every `tool_call`, blocks Deny, shows pi's confirm dialog for Ask (blocking without a UI),
   and supplies pi's missing native flow for NoOpinion: read-only tools run, others ask.
+- OpenCode 2 support. The previous plugin format does not load there, so policy was not enforced. One
+  plugin now serves OpenCode 2 and OpenCode 1.18.29 or newer, including subagents, Code Mode MCP
+  calls and redirected fetches. OpenCode 1 enforces Deny only, because it never calls its
+  permission hook. Run `agentperm install` again and restart OpenCode.
+
+### Changed
+
+- The OpenCode plugin blocks a tool when the policy check fails, instead of letting it run.
+- The status line says `agentperm: on` instead of `agentperm: guarded`.
+
+### Fixed
+
+- The Zellij plugin could turn pane bypass on but not off when run headless: it hid itself in an
+  endless loop and ignored later keypresses. Reinstall it with `just zellij` and restart sessions
+  that have already loaded it.
+- `just zellij-install` copies the file that the build produces.
+- Importing an OpenCode shell rule such as `git status` no longer also allows `git status <anything>`.
+- A leading `~` in a path or a path rule means the home directory instead of a folder named `~`.
 
 ## [0.5.0] — 2026-12-04
 

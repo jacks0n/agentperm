@@ -220,6 +220,8 @@ def test_other_native_tools_resolve_to_one_capability(
         ("gemini", "invoke_agent"),
         ("gemini", "write_todos"),
         ("opencode", "task"),
+        ("opencode", "subagent"),
+        ("opencode", "execute"),
         ("opencode", "todowrite"),
         ("kiro", "subagent"),
         ("kiro", "use_subagent"),
@@ -243,6 +245,8 @@ def test_unmapped_native_tools_defer_to_the_host(agent: str, tool: str) -> None:
         ("kiro", "executeCmd"),
         ("kiro", "run_command"),
         ("kiro", "runCommand"),
+        ("opencode", "bash"),
+        ("opencode", "shell"),
         ("pi", "bash"),
     ],
 )

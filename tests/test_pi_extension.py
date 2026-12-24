@@ -14,6 +14,7 @@ import pytest
 import agentperm.adapters.pi
 from agentperm import AgentName, InstallMode, JsonObject, PiAdapter, PolicyError
 from agentperm.adapters import select_adapter
+from agentperm.config import HOOK_TIMEOUTS
 from tests.json_support import decode_object, json_at
 
 AGENTPERM = Path(sys.executable).with_name("agentperm")
@@ -70,7 +71,7 @@ def _installed_module(
     timeout_ms: int = 30_000,
 ) -> Path:
     monkeypatch.setattr(agentperm.adapters.pi, "resolve_bridge_command", lambda: bridge)
-    monkeypatch.setitem(agentperm.adapters.pi.HOOK_TIMEOUTS, AgentName.Pi, timeout_ms)
+    monkeypatch.setitem(HOOK_TIMEOUTS, AgentName.Pi, timeout_ms)
     path = fake_home / ".pi/agent/extensions/agentperm.ts"
     PiAdapter().install(InstallMode.Direct)
     # Node 22 strips types only behind a flag; the extension is plain JavaScript.
@@ -167,9 +168,7 @@ def test_extension_fails_closed_for_read_when_bridge_fails(
     assert bool(json_at(outcome, "prompts")) is False
 
 
-def test_install_and_uninstall_preserve_foreign_extension(
-    fake_home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_install_and_uninstall_preserve_foreign_extension(fake_home: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = fake_home / ".pi/agent/extensions/agentperm.ts"
     PiAdapter().install(InstallMode.Direct)
     assert PiAdapter().uninstall(InstallMode.Direct) == [path]
@@ -186,9 +185,7 @@ def test_install_and_uninstall_preserve_foreign_extension(
     assert "does not look like the agentperm extension" in capsys.readouterr().err
 
 
-def test_install_and_uninstall_respect_pi_coding_agent_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_install_and_uninstall_respect_pi_coding_agent_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     custom_dir = tmp_path / "custom-pi-agent"
     monkeypatch.setattr(PiAdapter, "extension_path", None)
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(custom_dir))

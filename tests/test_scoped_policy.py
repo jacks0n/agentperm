@@ -101,6 +101,26 @@ def test_included_fragment_uses_including_root_anchor(
     assert verdict.decision is Decision.Deny
 
 
+@pytest.mark.parametrize("rule", ["~", "{home}", "."])
+@pytest.mark.parametrize("target", ["~", "{home}", "."])
+def test_home_paths_match_however_they_are_written(
+    rule: str, target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path.resolve()
+    monkeypatch.setenv("HOME", str(home))
+    _write_policy(home, deny=[f"Write({rule.format(home=home)}/generated/**)"])
+    request = ToolRequest("Write", (("file_path", f"{target.format(home=home)}/generated/client.py"),), cwd=home)
+    assert decide_with_discovered_policy(request, home).decision is Decision.Deny
+
+
+def test_only_a_bare_tilde_means_home(tmp_path: Path) -> None:
+    _write_policy(tmp_path, deny=["Write(~root/**)"])
+    request = ToolRequest("Write", (("file_path", "~root/a.txt"),), cwd=tmp_path)
+    assert decide_with_discovered_policy(request, tmp_path).decision is Decision.Deny
+    request = _write_request(tmp_path / "~root/a.txt", tmp_path)
+    assert decide_with_discovered_policy(request, tmp_path).decision is Decision.Deny
+
+
 def test_global_relative_and_absolute_patterns_have_explicit_scopes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

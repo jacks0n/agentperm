@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import ClassVar
 
-from ..config import ENV_PI_CODING_AGENT_DIR, HOOK_TIMEOUTS, PI_AGENT_DIR, PI_EXTENSION_RELPATH
+from ..config import ENV_PI_CODING_AGENT_DIR, PI_AGENT_DIR, PI_EXTENSION_RELPATH
 from ..domain import (
     AgentName,
     Decision,
@@ -27,91 +27,47 @@ from ..fileio import atomic_write
 from ..shell import parse_pipeline
 from .base import AgentAdapter, resolve_bridge_command
 from .claude import claude_mcp_identity
+from .plugin_bridge import PLUGIN_MARKER, plugin_source
 
-_OWNERSHIP_MARKER = "// Managed by agentperm"
 _LEGACY_OWNERSHIP_MARKER = '"--agent", "pi"'
 
 # Pi has no permission prompts of its own, so the extension supplies the host
 # fallback for a verdict without an opinion: read-only tools run, others prompt.
-# Bridge failures (missing binary, crash, timeout, bad JSON) fail closed.
-_PI_EXTENSION_TEMPLATE = """// Managed by agentperm
-import {{ spawnSync }} from "node:child_process";
-
-const bridge = {bridge};
-const TIMEOUT_MS = {timeout_ms};
-const VALID_STATUSES = new Set(["allow", "ask", "deny"]);
+_PI_EXTENSION = """
 const UNPROMPTED_TOOLS = new Set(["read", "grep", "find", "ls"]);
 
-function bridgeDecision(payload) {{
-  const proc = spawnSync(
-    bridge,
-    ["check", "--agent", "pi", "--event", "tool_call"],
-    {{
-      input: JSON.stringify(payload),
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "ignore"],
-      timeout: TIMEOUT_MS,
-      killSignal: "SIGKILL",
-    }},
-  );
-  if (proc.error) {{
-    return {{ ok: false, reason: `agentperm: bridge failed (${{proc.error.code || proc.error.message}})` }};
-  }}
-  if (proc.status !== 0) {{
-    return {{ ok: false, reason: `agentperm: bridge exited with status ${{proc.status ?? proc.signal}}` }};
-  }}
-  if (!proc.stdout.trim()) {{
-    return {{ ok: false, reason: "agentperm: bridge returned empty output" }};
-  }}
-  try {{
-    const decision = JSON.parse(proc.stdout);
-    if (!decision || typeof decision !== "object" || Array.isArray(decision)) {{
-      return {{ ok: false, reason: "agentperm: bridge returned invalid verdict" }};
-    }}
-    const keys = Object.keys(decision);
-    if (keys.length === 0) return {{ ok: true, decision }};
-    if (!VALID_STATUSES.has(decision.status)) {{
-      return {{ ok: false, reason: "agentperm: bridge returned invalid verdict status" }};
-    }}
-    if (decision.reason !== undefined && typeof decision.reason !== "string") {{
-      return {{ ok: false, reason: "agentperm: bridge returned non-string verdict reason" }};
-    }}
-    return {{ ok: true, decision }};
-  }} catch {{
-    return {{ ok: false, reason: "agentperm: bridge returned invalid JSON" }};
-  }}
-}}
-
-function describe(toolName, input) {{
+function describe(toolName, input) {
   if (typeof input?.command === "string") return input.command;
-  if (typeof input?.path === "string") return `${{toolName}} ${{input.path}}`;
-  return `${{toolName}} ${{(JSON.stringify(input ?? {{}}) ?? "").slice(0, 500)}}`;
-}}
+  if (typeof input?.path === "string") return `${toolName} ${input.path}`;
+  return `${toolName} ${(JSON.stringify(input ?? {}) ?? "").slice(0, 500)}`;
+}
 
-export default function agentpermExtension(pi) {{
-  pi.on("tool_call", async (event, ctx) => {{
-    const outcome = bridgeDecision({{
-      cwd: ctx.cwd,
-      hook_event_name: "tool_call",
-      tool_name: event.toolName,
-      tool_input: event.input,
-    }});
-    if (!outcome.ok) return {{ block: true, reason: outcome.reason }};
-    const decision = outcome.decision;
+export default function agentpermExtension(pi) {
+  pi.on("tool_call", async (event, ctx) => {
+    let decision;
+    try {
+      decision = await checkPolicy("tool_call", {
+        cwd: ctx.cwd,
+        tool_name: event.toolName,
+        tool_input: event.input,
+      });
+    } catch (error) {
+      return { block: true, reason: error.message };
+    }
     const status = decision.status ?? (UNPROMPTED_TOOLS.has(event.toolName) ? "allow" : "ask");
     if (status === "allow") return undefined;
-    if (status === "deny") return {{ block: true, reason: decision.reason || "Blocked by agentperm policy" }};
-    if (!ctx.hasUI) return {{ block: true, reason: "agentperm: approval required, but pi has no UI" }};
-    const reason = decision.reason ? `\\n\\n${{decision.reason}}` : "";
-    const allowed = await ctx.ui.confirm(`Allow ${{event.toolName}}?`, describe(event.toolName, event.input) + reason);
-    return allowed ? undefined : {{ block: true, reason: "Denied by user" }};
-  }});
-}}
+    if (status === "deny") return { block: true, reason: decision.reason || "Blocked by agentperm policy" };
+    if (!ctx.hasUI) return { block: true, reason: "agentperm: approval required, but pi has no UI" };
+    const reason = decision.reason ? `\\n\\n${decision.reason}` : "";
+    const allowed = await ctx.ui.confirm(`Allow ${event.toolName}?`, describe(event.toolName, event.input) + reason);
+    return allowed ? undefined : { block: true, reason: "Denied by user" };
+  });
+}
 """
 
 
 def _is_owned_extension(text: str) -> bool:
-    return _OWNERSHIP_MARKER in text or _LEGACY_OWNERSHIP_MARKER in text
+    return PLUGIN_MARKER in text or _LEGACY_OWNERSHIP_MARKER in text
 
 
 class PiAdapter(AgentAdapter):
@@ -154,10 +110,7 @@ class PiAdapter(AgentAdapter):
     def install(self, mode: InstallMode, *, dry_run: bool = False) -> list[Path]:
         """Always writes the global pi extension regardless of ``mode``; pi has no hook config."""
         target = self._extension_path()
-        contents = _PI_EXTENSION_TEMPLATE.format(
-            bridge=json.dumps(resolve_bridge_command()),
-            timeout_ms=HOOK_TIMEOUTS[AgentName.Pi],
-        )
+        contents = plugin_source(AgentName.Pi, resolve_bridge_command(), _PI_EXTENSION)
         if target.exists():
             existing = target.read_text()
             if existing == contents:

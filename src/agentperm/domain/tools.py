@@ -15,7 +15,16 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
 
-from .model import AgentName, Pipeline, ShellRequest, ToolArguments, ToolRequest, tool_arguments, tool_path_arguments
+from .model import (
+    AgentName,
+    Pipeline,
+    ShellRequest,
+    ToolArguments,
+    ToolRequest,
+    expand_home,
+    tool_arguments,
+    tool_path_arguments,
+)
 
 
 class Capability(StrEnum):
@@ -171,7 +180,7 @@ SHELL_TOOLS: dict[AgentName, frozenset[str]] = {
     AgentName.Codex: frozenset({"Bash"}),
     AgentName.Gemini: frozenset({"run_shell_command"}),
     AgentName.Antigravity: frozenset({"run_command"}),
-    AgentName.Opencode: frozenset({"bash"}),
+    AgentName.Opencode: frozenset({"shell", "bash"}),
     AgentName.Pi: frozenset({"bash"}),
     AgentName.Kiro: frozenset(
         {"shell", "execute_bash", "execute_cmd", "executeBash", "executeCmd", "run_command", "runCommand"}
@@ -242,7 +251,7 @@ def _path_arguments(targets: list[str]) -> ToolArguments:
 
 
 def _is_file(root: str, cwd: Path | None) -> bool:
-    path = Path(root).expanduser()
+    path = Path(expand_home(root))
     if not path.is_absolute() and cwd is not None:
         path = cwd / path
     return path.is_file()

@@ -15,6 +15,7 @@ from .domain import (
     ToolRequest,
     Verdict,
     aggregate,
+    expand_home,
     tool_path_arguments,
 )
 from .policy import PolicyLayer, merged_policy, policy_layers
@@ -68,7 +69,7 @@ def _decide_path_target(
     value: str,
     cwd: Path,
 ) -> Verdict:
-    supplied = Path(value).expanduser()
+    supplied = Path(expand_home(value))
     lexical = Path(os.path.abspath(supplied if supplied.is_absolute() else cwd / supplied))
     resolved = lexical.resolve(strict=False)
     stacks = [policy_layers(lexical, preserve_symlinks=True)]

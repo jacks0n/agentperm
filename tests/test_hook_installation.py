@@ -298,7 +298,6 @@ def test_opencode_install_writes_plugin_with_resolved_path(fake_home: Path) -> N
     assert paths == [plugin_path]
     text = plugin_path.read_text()
     assert 'const bridge = "/abs/agentperm";' in text
-    assert "AgentBridgePlugin" in text
 
 
 def test_opencode_install_idempotent(fake_home: Path) -> None:
@@ -308,7 +307,7 @@ def test_opencode_install_idempotent(fake_home: Path) -> None:
 
 def test_opencode_install_runs_in_rulesync_mode_too(fake_home: Path) -> None:
     # OpenCode plugin is always installed directly even when mode is Rulesync,
-    # because rulesync has no schema for permission.ask plugins.
+    # because rulesync has no schema for its permission hooks.
     paths = OpencodeAdapter().install(InstallMode.Rulesync)
     assert paths == [fake_home / ".config/opencode/plugins/agentperm.js"]
 

@@ -8,13 +8,14 @@ TEMPLATE_SUFFIX = ".jsonc"
 DEFAULT_TEMPLATES: tuple[str, ...] = ("safety-baseline", "file-inspection", "git-read-only")
 
 BRIDGE_HOOK_MARKER = "agentperm"
-# Claude, Codex, Kiro and Antigravity use seconds; Gemini and Pi use milliseconds.
+# Claude, Codex, Kiro and Antigravity use seconds; Gemini, OpenCode and Pi use milliseconds.
 HOOK_TIMEOUTS: dict[str, int] = {
     "claude": 30,
     "codex": 30,
     "gemini": 30_000,
     "kiro": 30,
     "antigravity": 30,
+    "opencode": 30_000,
     "pi": 30_000,
 }
 
