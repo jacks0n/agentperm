@@ -38,16 +38,16 @@ def _enable_pane_bypass(env: dict[str, str]) -> Path:
     return flag
 
 
-def test_default_mode_and_guarded_state(tmp_path: Path) -> None:
+def test_default_mode_with_policy_on(tmp_path: Path) -> None:
     rendered = render_statusline("{}", _pane_env(tmp_path), ancestor_commands=("/Users/x/.local/bin/agy",))
-    assert _plain(rendered) == "mode: default · agentperm: guarded"
+    assert _plain(rendered) == "mode: default · agentperm: on"
 
 
 @pytest.mark.parametrize("mode", ["accept-edits", "auto", "plan"])
 def test_renders_cycle_mode_and_sandbox(tmp_path: Path, mode: str) -> None:
     payload = json.dumps({"cycle_mode": mode, "sandbox": {"enabled": True}})
     rendered = render_statusline(payload, _pane_env(tmp_path), ancestor_commands=())
-    assert _plain(rendered) == f"mode: {mode} (sandbox) · agentperm: guarded"
+    assert _plain(rendered) == f"mode: {mode} (sandbox) · agentperm: on"
 
 
 def test_zellij_pane_bypass_shows_bypass_for_active_pane_only(tmp_path: Path) -> None:
@@ -56,7 +56,7 @@ def test_zellij_pane_bypass_shows_bypass_for_active_pane_only(tmp_path: Path) ->
     _enable_pane_bypass(env_a)
 
     assert _plain(render_statusline("{}", env_a, ancestor_commands=())) == "mode: default · agentperm: BYPASS"
-    assert _plain(render_statusline("{}", env_b, ancestor_commands=())) == "mode: default · agentperm: guarded"
+    assert _plain(render_statusline("{}", env_b, ancestor_commands=())) == "mode: default · agentperm: on"
 
 
 def test_unsafe_bypass_directory_is_ignored(tmp_path: Path) -> None:
@@ -65,7 +65,7 @@ def test_unsafe_bypass_directory_is_ignored(tmp_path: Path) -> None:
     base = agentperm_bypass_dir(env)
     base.chmod(0o777)
     try:
-        assert _plain(render_statusline("{}", env, ancestor_commands=())) == "mode: default · agentperm: guarded"
+        assert _plain(render_statusline("{}", env, ancestor_commands=())) == "mode: default · agentperm: on"
     finally:
         base.chmod(0o755)
 
@@ -81,13 +81,13 @@ def test_ignores_skip_permissions_on_non_agy_ancestors(tmp_path: Path) -> None:
     env = _pane_env(tmp_path)
     ancestors = ("claude --dangerously-skip-permissions",)
     rendered = render_statusline("{}", env, ancestor_commands=ancestors)
-    assert _plain(rendered) == "mode: default · agentperm: guarded"
+    assert _plain(rendered) == "mode: default · agentperm: on"
 
 
 @pytest.mark.parametrize("raw", ["", "not json", "[]", "null"])
 def test_handles_empty_or_malformed_stdin_gracefully(tmp_path: Path, raw: str) -> None:
     rendered = render_statusline(raw, _pane_env(tmp_path), ancestor_commands=())
-    assert _plain(rendered) == "mode: default · agentperm: guarded"
+    assert _plain(rendered) == "mode: default · agentperm: on"
 
 
 def test_cli_statusline_subcommand_reads_stdin(
@@ -99,6 +99,7 @@ def test_cli_statusline_subcommand_reads_stdin(
     _enable_pane_bypass(env)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
+
     def _no_ancestors(_pid: int) -> tuple[str, ...]:
         return ()
 

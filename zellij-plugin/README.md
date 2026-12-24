@@ -36,6 +36,22 @@ Merge the snippets in [`example-config.kdl`](./example-config.kdl) into your
 `~/.config/zellij/config.kdl`. The plugin needs a 1-row slot in
 `default_tab_template`, and a global keybind to message it.
 
+To toggle without the indicator row, leave out the layout block and let the keybind launch the
+plugin hidden. This also works in sessions that are already running, because Zellij reloads its
+keybinds when the config changes:
+
+```kdl
+bind "Alt y" {
+    MessagePlugin "file:~/.config/zellij/plugins/agentperm-indicator.wasm" {
+        name "toggle"
+        floating true
+        headless "true"
+        cwd "/absolute/path/to/home/.cache"
+        cache_dir "agentperm/bypass"
+    }
+}
+```
+
 On the first session start, accept the **FullHdAccess** permission prompt — the
 plugin needs it to read and write `~/.cache/agentperm/bypass/<session>/`.
 

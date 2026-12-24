@@ -117,7 +117,7 @@ def render_statusline(
     elif active_pane_bypass(env) is not None:
         perm_badge = f"{_BOLD_RED}BYPASS{_RESET}"
     else:
-        perm_badge = f"{_GREEN}guarded{_RESET}"
+        perm_badge = f"{_GREEN}on{_RESET}"
 
     mode_text = _format_mode(mode, sandbox_enabled=sandbox_enabled)
     return f"{_DIM}mode:{_RESET} {mode_text} {_DIM}· agentperm:{_RESET} {perm_badge}"

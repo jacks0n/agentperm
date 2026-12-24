@@ -16,7 +16,6 @@ struct State {
     cache_root: Option<PathBuf>,
     needs_host_root: bool,
     permission_granted: bool,
-    host_root_requested: bool,
     headless: bool,
     pending_toggle: bool,
 }
@@ -121,9 +120,6 @@ impl ZellijPlugin for State {
         if msg.name != "toggle" {
             return false;
         }
-        if self.headless && self.permission_granted {
-            hide_self();
-        }
         self.pending_toggle = true;
         self.try_pending_toggle();
         true
@@ -155,10 +151,13 @@ impl State {
         }
     }
 
+    /// Runs once: hiding the plugin emits another event, so repeating it on every event never ends.
     fn on_permissions_ready(&mut self) {
+        if self.permission_granted {
+            return;
+        }
         self.permission_granted = true;
-        if self.needs_host_root && !self.host_root_requested {
-            self.host_root_requested = true;
+        if self.needs_host_root {
             change_host_folder(PathBuf::from("/"));
         }
         if self.headless {
