@@ -4,6 +4,12 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Pi adapter: `install` writes the global extension `~/.pi/agent/extensions/agentperm.ts`, which
+  checks every `tool_call`, blocks Deny, shows pi's confirm dialog for Ask (blocking without a UI),
+  and supplies pi's missing native flow for NoOpinion: read-only tools run, others ask.
+
 ## [0.5.0] — 2026-12-04
 
 ### Interoperability and maintainability

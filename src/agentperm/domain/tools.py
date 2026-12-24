@@ -113,6 +113,14 @@ NATIVE_TOOLS: dict[AgentName, dict[str, NativeTool]] = {
         "websearch": _WEB_SEARCH,
         "skill": _SKILL,
     },
+    AgentName.Pi: {
+        "read": _READ,
+        "ls": _LIST,
+        "find": _GLOB,
+        "grep": _SEARCH,
+        "edit": _WRITE,
+        "write": _WRITE,
+    },
     AgentName.Kiro: {
         # CLI names, then their legacy and IDE spellings.
         "read": NativeTool(Capability.Read, path_keys=("image_paths",)),
@@ -164,6 +172,7 @@ SHELL_TOOLS: dict[AgentName, frozenset[str]] = {
     AgentName.Gemini: frozenset({"run_shell_command"}),
     AgentName.Antigravity: frozenset({"run_command"}),
     AgentName.Opencode: frozenset({"bash"}),
+    AgentName.Pi: frozenset({"bash"}),
     AgentName.Kiro: frozenset(
         {"shell", "execute_bash", "execute_cmd", "executeBash", "executeCmd", "run_command", "runCommand"}
     ),
@@ -171,6 +180,7 @@ SHELL_TOOLS: dict[AgentName, frozenset[str]] = {
 POWERSHELL_TOOLS: dict[AgentName, frozenset[str]] = {
     AgentName.Claude: frozenset({"PowerShell"}),
     AgentName.Kiro: frozenset({"execute_pwsh", "executePwsh"}),
+    AgentName.Pi: frozenset({"powershell"}),
 }
 
 
@@ -216,7 +226,7 @@ def tool_request(agent: AgentName, name: str, tool_input: object, cwd: Path | No
     patterns = [value for key, value in arguments if key in tool.pattern_keys]
     others = tuple(argument for argument in arguments if argument not in path_fields)
     if tool.target is Target.Listing:
-        targets = [f"{root}/*" for root in roots]
+        targets = [f"{root}/*" for root in roots or ["."]]
     elif tool.target is Target.Glob and patterns:
         root = roots[0] if roots else "."
         targets = [pattern if os.path.isabs(pattern) else f"{root}/{pattern}" for pattern in patterns]

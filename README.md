@@ -4,8 +4,8 @@
 
 agentperm is a pre-tool hook for [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
 [Codex CLI](https://github.com/openai/codex), [OpenCode](https://opencode.ai),
-[Gemini CLI](https://github.com/google-gemini/gemini-cli), [Kiro](https://kiro.dev), and
-[Google Antigravity](https://antigravity.google). Before a
+[Gemini CLI](https://github.com/google-gemini/gemini-cli), [Kiro](https://kiro.dev),
+[Google Antigravity](https://antigravity.google), and [Pi](https://pi.dev). Before a
 command runs, it parses the whole shell program, judges every piece against one layered policy,
 and returns **allow / ask / deny**. You approve *intent* once; you stop re-approving `git status`
 because a flag moved, it entered a pipe, or a different agent asked.
@@ -171,7 +171,7 @@ Sandboxes are a different tool: they contain what runs, agentperm decides what r
 
 ## Agents
 
-Claude Code · Codex CLI · OpenCode · Gemini CLI · Kiro · Antigravity. All use the same policy
+Claude Code · Codex CLI · OpenCode · Gemini CLI · Kiro · Antigravity · Pi. All use the same policy
 engine. See the [capability matrix](docs/capabilities.md) for hook behavior, installation modes,
 and native policy import coverage.
 

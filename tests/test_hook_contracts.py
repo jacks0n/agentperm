@@ -51,6 +51,7 @@ HOOKS = (
     Hook("antigravity", "PreToolUse", "run_command"),
     Hook("kiro", "preToolUse", "shell"),
     Hook("opencode", "tool.execute.before", "bash"),
+    Hook("pi", "tool_call", "bash"),
 )
 
 REPORTED_SHELL_COMMANDS = (
@@ -195,6 +196,11 @@ def _file_cases(relative_path: str) -> tuple[FileCase, ...]:
         FileCase(Hook("opencode", "tool.execute.before", "multiedit"), {"filePath": absolute, "edits": []}),
         FileCase(Hook("opencode", "tool.execute.before", "apply_patch"), {"patchText": patch}),
         FileCase(Hook("opencode", "tool.execute.before", "patch"), {"patchText": patch}),
+        FileCase(Hook("pi", "tool_call", "write"), {"path": absolute, "content": "new"}),
+        FileCase(
+            Hook("pi", "tool_call", "edit"),
+            {"path": relative_path, "edits": [{"oldText": "old", "newText": "new"}]},
+        ),
     )
 
 
@@ -311,7 +317,7 @@ def _assert_external_decision(result: HookResult, decision: str) -> None:
             assert hook_output is None
         return
 
-    assert agent == "opencode"
+    assert agent in ("opencode", "pi")
     assert result.returncode == 0, result.stderr
     assert isinstance(output, dict)
     assert output.get("status") == decision

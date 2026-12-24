@@ -35,6 +35,7 @@ class AgentName(StrEnum):
     Gemini = "gemini"
     Antigravity = "antigravity"
     Kiro = "kiro"
+    Pi = "pi"
 
 
 class InstallMode(StrEnum):

@@ -21,6 +21,7 @@ from .adapters import (
     GeminiAdapter,
     KiroAdapter,
     OpencodeAdapter,
+    PiAdapter,
 )
 from .adapters.base import AgentAdapter
 from .cli import agentperm_bypass_dir, coerce_for_pane_bypass, coerce_for_permission_mode, main
@@ -105,6 +106,7 @@ __all__ = [
     "McpToolRule",
     "NamedTool",
     "OpencodeAdapter",
+    "PiAdapter",
     "Pipeline",
     "Policy",
     "PolicyError",

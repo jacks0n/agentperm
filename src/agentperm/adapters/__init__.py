@@ -10,6 +10,7 @@ from .codex import CodexAdapter
 from .gemini import GeminiAdapter
 from .kiro import KiroAdapter
 from .opencode import OpencodeAdapter
+from .pi import PiAdapter
 
 _GEMINI_TOOL_NAMES = agent_tool_names(AgentName.Gemini)
 _KIRO_TOOL_NAMES = agent_tool_names(AgentName.Kiro)
@@ -21,6 +22,7 @@ ADAPTERS: dict[AgentName, AgentAdapter] = {
     AgentName.Gemini: GeminiAdapter(),
     AgentName.Kiro: KiroAdapter(),
     AgentName.Antigravity: AntigravityAdapter(),
+    AgentName.Pi: PiAdapter(),
 }
 
 
@@ -36,6 +38,8 @@ def select_adapter(agent: AgentName, event: str, payload: JsonObject) -> AgentAd
         return ADAPTERS[AgentName.Kiro]
     if event in ("BeforeTool", "AfterTool"):
         return ADAPTERS[AgentName.Gemini]
+    if event == "tool_call":
+        return ADAPTERS[AgentName.Pi]
     tool_name = payload.get("tool_name")
     if isinstance(tool_name, str) and tool_name in _GEMINI_TOOL_NAMES:
         return ADAPTERS[AgentName.Gemini]
@@ -59,5 +63,6 @@ __all__ = [
     "GeminiAdapter",
     "KiroAdapter",
     "OpencodeAdapter",
+    "PiAdapter",
     "select_adapter",
 ]

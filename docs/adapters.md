@@ -181,6 +181,35 @@ at the pre-execution stage.
 
 OpenCode's tool ids and permission keys (`read`, `grep`, `edit`, …) resolve to [capabilities](capabilities.md#tool-capabilities) both when importing native rules and when parsing hook payloads. The plugin also records configured MCP server names so an underscore-qualified OpenCode tool can be separated without guessing at underscores in the server name. The policy file uses one canonical naming convention across all adapters.
 
+## Pi
+
+**Extension:** `~/.pi/agent/extensions/agentperm.ts` (or `$PI_CODING_AGENT_DIR/extensions/agentperm.ts`
+when `PI_CODING_AGENT_DIR` is set). Pi has no hook config or permission prompts;
+its TypeScript extensions run inside the agent. agentperm installs a small global extension that
+shells out to the Python binary from pi's `tool_call` event, regardless of mode. Like OpenCode, the
+bridge path is resolved at install time, and both `install` and `uninstall` check extension ownership
+so a user-authored `agentperm.ts` is never overwritten or deleted.
+
+**Payload (synthetic — assembled by the extension):**
+```json
+{
+  "cwd": "<ctx.cwd>",
+  "hook_event_name": "tool_call",
+  "tool_name": "bash" | "read" | "edit" | "write" | "grep" | "find" | "ls" | "mcp__<server>__<tool>" | "<tool>",
+  "tool_input": { "command": "...", "path": "..." }
+}
+```
+
+**Verdict envelope:** `{ "status": "allow" | "ask" | "deny", "reason": "<rationale>" }`, or `{}`
+for NoOpinion. The extension blocks Deny, shows pi's confirm dialog for Ask, and blocks Ask when pi
+runs without a UI (print, JSON, or RPC mode). Because pi has no native flow to fall back to, the
+extension supplies one for NoOpinion: `read`, `grep`, `find`, and `ls` run, every other tool asks.
+User `!` commands are not agent tool calls and are not checked.
+
+Pi names MCP tools `mcp__<server>__<tool>` after replacing every character other than letters,
+digits, and `_` in the server name with `_`, so a server named `dev-radius` reaches policy as
+`dev_radius`.
+
 ## Antigravity
 
 `agentperm install` writes the `agentperm` hook group to `~/.gemini/config/hooks.json` for the
@@ -265,6 +294,7 @@ contains a host-native spelling:
 | OpenCode | `coderift_find_symbol` plus configured-server metadata | `MCP(coderift.find_symbol)` |
 | Gemini CLI | `mcp_coderift_find_symbol` | `MCP(coderift.find_symbol)` |
 | Kiro | `@coderift/find_symbol` | `MCP(coderift.find_symbol)` |
+| Pi | `mcp__coderift__find_symbol` | `MCP(coderift.find_symbol)` |
 
 `MCP(coderift.*)`, arbitrary `*` placement, `{a,b}` alternatives, and escaped pattern characters
 therefore behave identically across hosts. Adapter-specific parsing remains inside each adapter.

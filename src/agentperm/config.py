@@ -8,8 +8,15 @@ TEMPLATE_SUFFIX = ".jsonc"
 DEFAULT_TEMPLATES: tuple[str, ...] = ("safety-baseline", "file-inspection", "git-read-only")
 
 BRIDGE_HOOK_MARKER = "agentperm"
-# Claude, Codex and Kiro use seconds; Gemini uses milliseconds.
-HOOK_TIMEOUTS: dict[str, int] = {"claude": 30, "codex": 30, "gemini": 30_000, "kiro": 30, "antigravity": 30}
+# Claude, Codex, Kiro and Antigravity use seconds; Gemini and Pi use milliseconds.
+HOOK_TIMEOUTS: dict[str, int] = {
+    "claude": 30,
+    "codex": 30,
+    "gemini": 30_000,
+    "kiro": 30,
+    "antigravity": 30,
+    "pi": 30_000,
+}
 
 RULESYNC_DIR = ".rulesync"
 RULESYNC_HOOKS_PATH = ".rulesync/hooks.json"
@@ -20,6 +27,8 @@ CODEX_HOOKS_PATH = ".codex/hooks.json"
 GEMINI_SETTINGS_PATH = ".gemini/settings.json"
 OPENCODE_CONFIG_PATH = ".config/opencode/opencode.json"
 OPENCODE_PLUGIN_PATH = ".config/opencode/plugins/agentperm.js"
+PI_AGENT_DIR = ".pi/agent"
+PI_EXTENSION_RELPATH = "extensions/agentperm.ts"
 KIRO_HOME_PATH = ".kiro"
 KIRO_HOOKS_PATH = "hooks/agentperm.json"
 KIRO_AGENTS_PATH = "agents"
@@ -27,6 +36,7 @@ KIRO_AGENTS_PATH = "agents"
 ENV_AGENTPERM_TRACE = "AGENTPERM_TRACE"
 ENV_HOME = "HOME"
 ENV_KIRO_HOME = "KIRO_HOME"
+ENV_PI_CODING_AGENT_DIR = "PI_CODING_AGENT_DIR"
 ENV_XDG_CACHE_HOME = "XDG_CACHE_HOME"
 ENV_ZELLIJ_PANE_ID = "ZELLIJ_PANE_ID"
 ENV_ZELLIJ_SESSION_NAME = "ZELLIJ_SESSION_NAME"

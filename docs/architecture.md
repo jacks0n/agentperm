@@ -2,7 +2,7 @@
 
 ## Premise
 
-Every coding agent (Claude Code, Codex, OpenCode, Gemini CLI, Kiro) has its own permission system.
+Every coding agent (Claude Code, Codex, OpenCode, Gemini CLI, Kiro, Antigravity, Pi) has its own permission system.
 Their grammars and hook contracts differ, and command-string matching does not provide one reusable
 decision across compound shell syntax. agentperm centralizes that decision without pretending the
 hosts have identical enforcement capabilities; those differences are listed in the
@@ -358,6 +358,7 @@ src/agentperm/
     ├── claude.py          Claude Code adapter
     ├── codex.py           Codex CLI adapter
     ├── opencode.py        OpenCode adapter
+    ├── pi.py              Pi adapter
     ├── gemini.py          Gemini CLI adapter
     └── kiro.py            Kiro CLI / IDE adapter
 ```

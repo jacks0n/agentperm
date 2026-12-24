@@ -63,7 +63,7 @@ class ClaudeAdapter(AgentAdapter):
                 for raw in raw_list:
                     if raw == "Bash":
                         continue
-                    if isinstance(raw, str) and (identity := _claude_mcp_identity(raw)) is not None:
+                    if isinstance(raw, str) and (identity := claude_mcp_identity(raw)) is not None:
                         yield target_decision, McpToolRule(*identity)
                         continue
                     rule = parse_rule(raw)
@@ -164,13 +164,13 @@ def parse_claude_shaped_event(payload: JsonObject, agent: AgentName) -> Request 
         return ShellRequest(parse_pipeline(command if isinstance(command, str) else ""), cwd=cwd)
     if tool_name == "PowerShell":
         return powershell_request(cwd)
-    identity = _claude_mcp_identity(tool_name)
+    identity = claude_mcp_identity(tool_name)
     if identity is not None:
         return McpToolRequest(*identity, tool_arguments(tool_input), cwd)
     return tool_request(agent, tool_name, tool_input, cwd)
 
 
-def _claude_mcp_identity(tool_name: str) -> tuple[str, str] | None:
+def claude_mcp_identity(tool_name: str) -> tuple[str, str] | None:
     if not tool_name.startswith("mcp__"):
         return None
     server, separator, tool = tool_name[5:].partition("__")

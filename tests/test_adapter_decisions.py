@@ -24,6 +24,7 @@ from agentperm import (
     McpToolRequest,
     NamedTool,
     OpencodeAdapter,
+    PiAdapter,
     Policy,
     Segment,
     ShellRequest,
@@ -155,6 +156,7 @@ def test_claude_parse_non_bash_tool_event() -> None:
             "preToolUse",
             {"tool_name": "@coderift/open_repository", "tool_input": {"path": "/workspace"}},
         ),
+        (PiAdapter(), "tool_call", {"tool_name": "mcp__coderift__open_repository", "tool_input": {}}),
     ],
 )
 def test_one_mcp_rule_matches_every_host_tool_name(

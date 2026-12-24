@@ -15,6 +15,7 @@ from agentperm import (
     GeminiAdapter,
     KiroAdapter,
     OpencodeAdapter,
+    PiAdapter,
 )
 
 
@@ -42,6 +43,7 @@ def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(CodexAdapter, "config_path", tmp_path / ".codex/config.toml")
     monkeypatch.setattr(GeminiAdapter, "settings_path", tmp_path / ".gemini/settings.json")
     monkeypatch.setattr(OpencodeAdapter, "plugin_path", tmp_path / ".config/opencode/plugins/agentperm.js")
+    monkeypatch.setattr(PiAdapter, "extension_path", tmp_path / ".pi/agent/extensions/agentperm.ts")
     monkeypatch.setattr(KiroAdapter, "hooks_path", tmp_path / ".kiro/hooks/agentperm.json")
     monkeypatch.setattr(KiroAdapter, "agents_path", tmp_path / ".kiro/agents")
     monkeypatch.setattr(KiroAdapter, "workspace_root", tmp_path / "workspace")

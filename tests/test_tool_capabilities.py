@@ -17,6 +17,7 @@ from agentperm import (
     KiroAdapter,
     NamedTool,
     OpencodeAdapter,
+    PiAdapter,
     Policy,
     ShellRequest,
     parse_rule,
@@ -30,6 +31,7 @@ _EVENTS: dict[str, tuple[AgentAdapter, str]] = {
     "gemini": (GeminiAdapter(), "BeforeTool"),
     "opencode": (OpencodeAdapter(), "tool.execute.before"),
     "kiro": (KiroAdapter(), "preToolUse"),
+    "pi": (PiAdapter(), "tool_call"),
 }
 _CAPABILITIES = ("Read", "Write", "WebFetch", "WebSearch", "Skill", "AWS", "Code", "Knowledge")
 
@@ -66,6 +68,10 @@ _READ_TOOLS: list[tuple[str, str, JsonObject]] = [
     ("opencode", "list", {"path": "/repo/src/pkg"}),
     ("opencode", "glob", {"pattern": "src/*.ts"}),
     ("opencode", "grep", {"pattern": "TODO", "path": "/repo/src/pkg"}),
+    ("pi", "read", {"path": "src/a.py"}),
+    ("pi", "ls", {"path": "src/pkg"}),
+    ("pi", "find", {"pattern": "*.ts", "path": "src"}),
+    ("pi", "grep", {"pattern": "TODO", "path": "src/pkg", "glob": "*.py"}),
     ("kiro", "read", {"path": "src/a.py"}),
     ("kiro", "fs_read", {"operations": [{"mode": "Line", "path": "src/a.py"}]}),
     ("kiro", "fs_read", {"operations": [{"mode": "Image", "image_paths": ["src/a.png"]}]}),
@@ -147,6 +153,8 @@ _WRITE_TOOLS: list[tuple[str, str, JsonObject]] = [
     ("opencode", "edit", {"filePath": "/repo/src/a.py", "oldString": "a", "newString": "b"}),
     ("opencode", "write", {"filePath": "/repo/src/a.py", "content": "x"}),
     ("opencode", "multiedit", {"filePath": "/repo/src/a.py", "edits": []}),
+    ("pi", "write", {"path": "src/a.py", "content": "x"}),
+    ("pi", "edit", {"path": "src/a.py", "edits": [{"oldText": "a", "newText": "b"}]}),
     ("opencode", "apply_patch", {"patchText": "*** Begin Patch\n*** Add File: src/a.py\n+x\n*** End Patch\n"}),
     ("opencode", "patch", {"patchText": "*** Begin Patch\n*** Add File: src/a.py\n+x\n*** End Patch\n"}),
     ("kiro", "write", {"path": "src/a.py", "command": "create", "file_text": "x"}),
@@ -217,6 +225,7 @@ def test_other_native_tools_resolve_to_one_capability(
         ("kiro", "use_subagent"),
         ("kiro", "delegate"),
         ("kiro", "todo"),
+        ("pi", "codemode"),
     ],
 )
 def test_unmapped_native_tools_defer_to_the_host(agent: str, tool: str) -> None:
@@ -234,6 +243,7 @@ def test_unmapped_native_tools_defer_to_the_host(agent: str, tool: str) -> None:
         ("kiro", "executeCmd"),
         ("kiro", "run_command"),
         ("kiro", "runCommand"),
+        ("pi", "bash"),
     ],
 )
 def test_every_native_shell_tool_is_a_shell_request(agent: str, tool: str) -> None:
@@ -243,13 +253,18 @@ def test_every_native_shell_tool_is_a_shell_request(agent: str, tool: str) -> No
 
 @pytest.mark.parametrize(
     ("agent", "tool"),
-    [("claude", "PowerShell"), ("kiro", "execute_pwsh"), ("kiro", "executePwsh")],
+    [("claude", "PowerShell"), ("kiro", "execute_pwsh"), ("kiro", "executePwsh"), ("pi", "powershell")],
 )
 def test_powershell_is_never_approved_as_posix_shell(agent: str, tool: str) -> None:
     adapter, event = _EVENTS[agent]
     request = adapter.parse_event({"cwd": "/repo", "tool_name": tool, "tool_input": {"command": "ls"}}, event)
     assert isinstance(request, ShellRequest)
     assert _decide(agent, tool, {"command": "ls"}, "Shell(ls)") is Decision.Ask
+
+
+def test_omitted_path_listing_targets_working_directory() -> None:
+    assert _decide("pi", "ls", {}, "Read(/repo/*)", Decision.Deny) is Decision.Deny
+    assert _decide("pi", "ls", {}, "Read(/other/*)", Decision.Deny) is Decision.NoOpinion
 
 
 @pytest.mark.parametrize("tool", ["glob", "web_fetch", "read_file", "list_directory", "grep_search"])

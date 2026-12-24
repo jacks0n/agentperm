@@ -31,6 +31,7 @@ agentperm install [--mode auto|rulesync|direct] [--dry-run]
 - **Gemini CLI:** appends a `BeforeTool` hook to `~/.gemini/settings.json` (matcher `.*`).
 - **Antigravity:** installs a `PreToolUse` hook in `~/.gemini/config/hooks.json` in either mode.
 - **OpenCode:** writes `~/.config/opencode/plugins/agentperm.js` with pre-execution and permission hooks — always, regardless of mode.
+- **Pi:** writes the global extension `~/.pi/agent/extensions/agentperm.ts` — always, regardless of mode.
 - **Kiro:** merges `PreToolUse` into existing global and workspace custom-agent files and writes
   `~/.kiro/hooks/agentperm.json`; this is direct in every mode.
 
@@ -61,7 +62,7 @@ agentperm uninstall [--mode auto|rulesync|direct] [--dry-run]
   empty are deleted, so an install/uninstall round trip restores the original file.
 - Codex's `[features].hooks = true` in `config.toml` is deliberately left alone — it is inert
   without hook entries and other tools may rely on it.
-- OpenCode: the plugin shim is deleted, but only when its content is recognizably agentperm's own;
+- OpenCode and Pi: the plugin or extension shim is deleted, but only when its content is recognizably agentperm's own;
   anything else is kept with a warning.
 - Kiro: agentperm entries are stripped from every custom-agent file, and the standalone
   `~/.kiro/hooks/agentperm.json` is deleted unless it holds hooks that aren't agentperm's.
@@ -223,7 +224,7 @@ API clients must not parse rule DSLs or reconstruct policy documents.
 Runtime decision endpoint. Reads the agent's hook payload from stdin, writes a verdict envelope to stdout. **You don't run this manually** — `install` wires it up. To ask "what would the policy decide?", use [`why`](#why).
 
 ```sh
-agentperm check --agent <auto|claude|codex|opencode|gemini|kiro> --event <event-name> \
+agentperm check --agent <auto|claude|codex|opencode|gemini|kiro|antigravity|pi> --event <event-name> \
   [--passthrough COMMAND ...]
 ```
 
