@@ -4,6 +4,8 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.6.0] — 2027-01-01
+
 ### Added
 
 - Pi adapter: `install` writes the global extension `~/.pi/agent/extensions/agentperm.ts`, which
