@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
-import agentperm.policy as policy_module
 from agentperm import (
     POLICY_FILENAME,
     BashCommand,
@@ -14,11 +14,9 @@ from agentperm import (
     NamedTool,
     Policy,
     PolicyError,
-    PolicyFile,
-    PythonCallPolicy,
-    RedirectionPolicy,
     ShellRequest,
     ToolRequest,
+    existing_policy_paths,
     load_policy_layer,
     merged_policy,
     parse_pipeline,
@@ -88,11 +86,102 @@ def test_policy_layer_deduplicates_files_matched_by_overlapping_globs(tmp_path: 
     assert load_policy_layer(root).policy.allow == (NamedTool("Read"),)
 
 
-def test_policy_layer_rejects_unmatched_include_glob(tmp_path: Path) -> None:
-    root = tmp_path / POLICY_FILENAME
-    root.write_text('{"include":["parts/*.jsonc"]}')
+def test_optional_includes_keep_existing_rules(tmp_path: Path) -> None:
+    project = tmp_path / "project[1]"
+    parts = project / "parts"
+    parts.mkdir(parents=True)
+    fragment = parts / "deny.jsonc"
+    fragment.write_text('{"permissions":{"deny":["Write"]}}')
+    root = project / POLICY_FILENAME
+    root.write_text('{"include":["missing","missing/*.jsonc","parts","parts/*.local","parts/*.jsonc/"]}')
 
-    with pytest.raises(PolicyError, match="matched no files"):
+    assert resolve_policy_paths(root) == (fragment, root)
+    assert load_policy_layer(root).policy.decide(ToolRequest("Write")).decision is Decision.Deny
+
+
+@pytest.mark.parametrize("value", [None, "file", [""], [1], ["bad\0name"], ["~agentperm_unknown_user_xyz/x"]])
+def test_invalid_includes_fail_closed(tmp_path: Path, value: object) -> None:
+    root = tmp_path / POLICY_FILENAME
+    root.write_text(json.dumps({"include": value}))
+    with pytest.raises(PolicyError, match="include"):
+        load_policy_layer(root)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "blocked"),
+    [
+        ("parts", "parts"),
+        ("parts/rules", "parts"),
+        ("parts/*", "parts"),
+        ("parts/**", "parts"),
+        ("parts/rules", "parts/rules"),
+        ("parts/**/rules", "parts/rules"),
+    ],
+)
+def test_unreadable_include_fails_closed(tmp_path: Path, pattern: str, blocked: str) -> None:
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts/rules").write_text('{"permissions":{"deny":["Write"]}}')
+    root = tmp_path / POLICY_FILENAME
+    root.write_text(json.dumps({"include": [pattern]}))
+    (tmp_path / blocked).chmod(0o400 if pattern == "parts/**" else 0)
+    with pytest.raises(PolicyError):
+        load_policy_layer(root)
+
+
+def test_policy_layer_preserves_lexical_order_across_symlink_aliases(tmp_path: Path) -> None:
+    parts = tmp_path / "parts"
+    sub = parts / "z" / "sub"
+    sub.mkdir(parents=True)
+    (sub / "base.jsonc").write_text('{"shell":{"redirection":{"stdoutToFile":"deny"}}}')
+    (parts / "a").symlink_to(parts / "z", target_is_directory=True)
+    (parts / "m.jsonc").write_text('{"shell":{"redirection":{"stdoutToFile":"allow"}}}')
+    root = tmp_path / POLICY_FILENAME
+    root.write_text('{"include":["parts/**/*.jsonc"]}')
+
+    # ``parts/a/sub/base.jsonc`` sorts before ``parts/m.jsonc``; ``parts/z/sub/base.jsonc``
+    # resolves to the same file and is skipped after lexical ordering, so ``m.jsonc`` wins.
+    assert load_policy_layer(root).policy.redirection.stdout_to_file is Decision.Allow
+
+
+def test_policy_layer_ignores_cyclic_directory_symlink_aliases(tmp_path: Path) -> None:
+    parts = tmp_path / "parts"
+    sub = parts / "b"
+    sub.mkdir(parents=True)
+    (sub / "base.jsonc").write_text('{"shell":{"redirection":{"stdoutToFile":"allow"}}}')
+    (parts / "a").symlink_to(parts, target_is_directory=True)
+    (parts / "m.jsonc").write_text('{"shell":{"redirection":{"stdoutToFile":"deny"}}}')
+    root = tmp_path / POLICY_FILENAME
+    root.write_text('{"include":["parts/**/*.jsonc"]}')
+
+    # Cyclic alias ``parts/a -> parts`` must not pull ``m.jsonc`` ahead of ``b/base.jsonc``.
+    assert load_policy_layer(root).policy.redirection.stdout_to_file is Decision.Deny
+
+
+def test_recursive_glob_skips_unrelated_loop_but_rejects_unreadable_matches(tmp_path: Path) -> None:
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "loop").symlink_to("loop")
+    rules = parts / "rules.jsonc"
+    rules.write_text("{}")
+    root = tmp_path / POLICY_FILENAME
+    root.write_text('{"include":["parts/**/*.jsonc"]}')
+    assert resolve_policy_paths(root) == (rules, root)
+
+    (parts / "bad.jsonc").symlink_to("bad.jsonc")
+    with pytest.raises(PolicyError):
+        resolve_policy_paths(root)
+
+
+def test_recursive_glob_does_not_skip_overlong_symlink_chains(tmp_path: Path) -> None:
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (tmp_path / "50").mkdir()
+    for i in range(50):
+        (tmp_path / str(i)).symlink_to(str(i + 1))
+    (parts / "alias").symlink_to(tmp_path / "0")
+    root = tmp_path / POLICY_FILENAME
+    root.write_text('{"include":["parts/**/*.jsonc"]}')
+    with pytest.raises(PolicyError):
         load_policy_layer(root)
 
 
@@ -143,120 +232,42 @@ def test_ask_still_overrides_allow_within_one_policy_file() -> None:
 
 
 def test_merged_policy_loads_global_and_all_ancestors_with_nearest_overrides(
-    monkeypatch: pytest.MonkeyPatch,
+    isolated_policy_home: Path,
 ) -> None:
-    home = Path("/home/example")
-    cwd = Path("/workspace/project/src")
-    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
-    policy_files = {
-        home / POLICY_FILENAME: PolicyFile(
-            policy=Policy(
-                allow=(BashCommand(("cat",)),),
-                redirection=RedirectionPolicy(stdout_to_file=Decision.Deny, allow_paths=("/global",)),
-                python_calls=PythonCallPolicy(allow=frozenset({"package.read"})),
-            )
-        ),
-        Path("/") / POLICY_FILENAME: PolicyFile(policy=Policy(allow=(BashCommand(("echo",)),))),
-        Path("/workspace") / POLICY_FILENAME: PolicyFile(
-            policy=Policy(
-                ask=(BashCommand(("curl",)),),
-                redirection=RedirectionPolicy(
-                    stdout_to_file=Decision.Ask,
-                    append_to_file=Decision.Deny,
-                    allow_paths=("/workspace",),
-                ),
-                python_calls=PythonCallPolicy(ask=frozenset({"package.inspect"})),
-            )
-        ),
-        Path("/workspace/project") / POLICY_FILENAME: PolicyFile(
-            policy=Policy(
-                deny=(BashCommand(("rm",)),),
-                redirection=RedirectionPolicy(stdout_to_file=Decision.Ask, allow_paths=("/project",)),
-                python_calls=PythonCallPolicy(deny=frozenset({"package.delete"})),
-            )
-        ),
-        cwd / POLICY_FILENAME: PolicyFile(
-            policy=Policy(
-                allow=(BashCommand(("pwd",)), BashCommand(("curl", "https://approved.example"))),
-                redirection=RedirectionPolicy(stdout_to_file=Decision.Allow, allow_paths=("/cwd",)),
-            )
-        ),
-    }
-    loaded: list[Path] = []
-
-    def policy_exists(path: Path) -> bool:
-        return path in policy_files
-
-    def fake_load_policy_file(path: Path) -> PolicyFile:
-        loaded.append(path)
-        return policy_files[path]
-
-    monkeypatch.setattr(Path, "exists", policy_exists)
-    monkeypatch.setattr(policy_module, "load_policy_file", fake_load_policy_file)
-
-    policy = merged_policy(cwd=cwd)
-
-    assert loaded == list(policy_files)
-    assert tuple(rule.prefix for rule in policy.allow if isinstance(rule, BashCommand)) == (
-        ("cat",),
-        ("echo",),
-        ("pwd",),
-        ("curl", "https://approved.example"),
+    home = isolated_policy_home
+    project = home / "project"
+    cwd = project / "src"
+    cwd.mkdir(parents=True)
+    (home / POLICY_FILENAME).write_text(
+        '{"permissions":{"allow":["Shell(cat)"]},"python":{"calls":{"allow":["package.read"]}},'
+        '"shell":{"redirection":{"stdoutToFile":"deny","allowPaths":["/global"]}}}'
     )
-    assert tuple(rule.prefix for rule in policy.ask if isinstance(rule, BashCommand)) == (("curl",),)
-    assert tuple(rule.prefix for rule in policy.deny if isinstance(rule, BashCommand)) == (("rm",),)
+    (project / POLICY_FILENAME).write_text(
+        '{"permissions":{"ask":["Shell(curl)"],"deny":["Shell(rm)"]},"python":{"calls":{"ask":["package.inspect"]}},'
+        '"shell":{"redirection":{"appendToFile":"deny","allowPaths":["/project"]}}}'
+    )
+    (cwd / POLICY_FILENAME).write_text(
+        '{"permissions":{"allow":["Shell(curl https://approved.example)"]},"python":{"calls":{"deny":["package.delete"]}},'
+        '"shell":{"redirection":{"stdoutToFile":"allow","allowPaths":["/cwd"]}}}'
+    )
+
+    assert existing_policy_paths(cwd) == tuple(path / POLICY_FILENAME for path in (home, project, cwd))
+    policy = merged_policy(cwd=cwd)
+    assert _decide(policy, "cat x").decision is Decision.Allow
+    assert _decide(policy, "rm x").decision is Decision.Deny
+    assert _decide(policy, "curl example.com").decision is Decision.Ask
+    assert _decide(policy, "curl https://approved.example").decision is Decision.Allow
     assert policy.redirection.stdout_to_file is Decision.Allow
     assert policy.redirection.append_to_file is Decision.Deny
-    assert policy.redirection.allow_paths == ("/global", "/workspace", "/project", "/cwd")
-    assert policy.python_calls.allow == frozenset({"package.read"})
-    assert policy.python_calls.ask == frozenset({"package.inspect"})
-    assert policy.python_calls.deny == frozenset({"package.delete"})
-    assert _decide(policy, "curl https://approved.example").decision is Decision.Allow
+    assert policy.redirection.allow_paths == ("/global", "/project", "/cwd")
+    assert policy.python_calls.allow == {"package.read"}
+    assert policy.python_calls.ask == {"package.inspect"}
+    assert policy.python_calls.deny == {"package.delete"}
 
 
-def test_merged_policy_loads_global_only_once_when_cwd_is_below_home(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    home = Path("/home/example")
-    cwd = home / "project"
-    global_path = home / POLICY_FILENAME
-    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
-    loaded: list[Path] = []
-
-    def global_policy_exists(path: Path) -> bool:
-        return path == global_path
-
-    def recording_load(path: Path) -> PolicyFile:
-        loaded.append(path)
-        return PolicyFile(policy=Policy(allow=(BashCommand(("cat",)),)))
-
-    monkeypatch.setattr(Path, "exists", global_policy_exists)
-    monkeypatch.setattr(policy_module, "load_policy_file", recording_load)
-
-    merged_policy(cwd=cwd)
-
-    assert loaded.count(global_path) == 1
-
-
-def test_merged_policy_accepts_legacy_local_root_keyword(monkeypatch: pytest.MonkeyPatch) -> None:
-    home = Path("/home/example")
-    local_root = Path("/workspace/project")
-    policy_path = local_root / POLICY_FILENAME
-    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
-
-    def local_policy_exists(path: Path) -> bool:
-        return path == policy_path
-
-    def load_local_policy(path: Path) -> PolicyFile:
-        assert path == policy_path
-        return PolicyFile(policy=Policy(deny=(BashCommand(("rm",)),)))
-
-    monkeypatch.setattr(Path, "exists", local_policy_exists)
-    monkeypatch.setattr(policy_module, "load_policy_file", load_local_policy)
-
-    policy = merged_policy(local_root=local_root)
-
-    assert tuple(rule.prefix for rule in policy.deny if isinstance(rule, BashCommand)) == (("rm",),)
+def test_merged_policy_accepts_legacy_local_root_keyword(tmp_path: Path) -> None:
+    (tmp_path / POLICY_FILENAME).write_text('{"permissions":{"deny":["Shell(rm)"]}}')
+    assert _decide(merged_policy(local_root=tmp_path), "rm x").decision is Decision.Deny
 
 
 def test_merged_policy_rejects_cwd_and_legacy_local_root_together() -> None:

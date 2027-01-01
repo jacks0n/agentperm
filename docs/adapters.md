@@ -246,8 +246,9 @@ digits, and `_` in the server name with `_`, so a server named `dev-radius` reac
 `agentperm install` writes the `agentperm` hook group to `~/.gemini/config/hooks.json` for the
 Antigravity app, CLI, and IDE. `PreToolUse` checks shell commands, file reads and writes, web
 searches, and MCP calls with an identifiable server and tool. Eager MCP names with multiple
-underscores defer to Antigravity. Default lazy-loaded MCP calls supply the server and tool
-separately and support underscores in either name.
+underscores and host-only tools without a policy capability (such as `update_steps` or
+`ask_question`) defer directly to Antigravity without loading policy files. Default lazy-loaded
+MCP calls supply the server and tool separately and support underscores in either name.
 
 Agentperm maps Allow to `auto_approve` (which honors explicit Antigravity rules), Ask to
 `force_ask`, Deny to `deny`, and NoOpinion to `allow` (which delegates to Antigravity).
@@ -366,9 +367,11 @@ Custom Kiro CLI agents also receive an embedded `hooks.preToolUse` entry with th
 
 ## Semantic file-operation translation
 
-Every native file-mutation tool resolves to `Write` through the shared table in
-`src/agentperm/domain/tools.py`. Codex and OpenCode translate apply-patch (and OpenCode's older
-`patch`) add/update/delete/move markers into a compound of `Write` requests, one per target path.
+The shared table in `src/agentperm/domain/tools.py` maps ordinary file mutations to `Write`.
+Codex and OpenCode parse `apply_patch` separately, including OpenCode's older `patch` name.
+Every target requires a `Write` decision, including both ends of a move. Legacy Codex permission
+metadata can supply a patch command or explicit paths. Mixed or incomplete targets are denied.
+OpenCode requires `patchText` in both current and legacy hooks.
 
 The CLI attaches the hook cwd to every child request, resolves each target, and loads the target's
 ancestor policies. Relative rule patterns use each root policy's directory rather than the agent

@@ -403,14 +403,14 @@ def test_codex_parse_permission_request_bash_modern_envelope() -> None:
     assert request.pipeline.segments[0].argv == ("git", "push")
 
 
-def test_codex_parse_permission_request_other_tool() -> None:
+def test_codex_legacy_patch_is_a_scoped_write() -> None:
     adapter = CodexAdapter()
     request = adapter.parse_event(
         {"permission": {"type": "apply_patch", "metadata": {"file_path": "/tmp/x"}}},
         "PermissionRequest",
     )
     assert isinstance(request, ToolRequest)
-    assert request.tool == "apply_patch"
+    assert request.tool == "Write"
     assert ("file_path", "/tmp/x") in request.arguments  # metadata threaded through for scoping
 
 
@@ -540,10 +540,11 @@ def test_codex_permission_request_under_pane_bypass_allows_unknown_command(
 # ---- OpenCode adapter -----------------------------------------------------
 
 
-def test_opencode_parse_bash_event() -> None:
+@pytest.mark.parametrize("tool", ["bash", "shell"])
+def test_opencode_parse_bash_event(tool: str) -> None:
     adapter = OpencodeAdapter()
     request = adapter.parse_event(
-        {"permission": {"type": "bash", "metadata": {"command": "rm -rf /"}}},
+        {"permission": {"type": tool, "metadata": {"command": "rm -rf /"}}},
         "permission.ask",
     )
     assert isinstance(request, ShellRequest)
@@ -597,24 +598,10 @@ def test_opencode_import_blanket_bash(
     assert rule.matches(Segment(argv=("rm", "-rf", "/"), redirects=()))
 
 
-def test_opencode_import_preserves_scoped_non_bash_patterns(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = Path("/mock/opencode.json")
-
-    def mock_exists(path: Path) -> bool:
-        return path == config
-
-    def mock_read_json(_path: Path) -> JsonObject:
-        return {
-            "permission": {
-                "read": {"src/**": "allow"},
-                "webfetch": {"domain:github.com": "ask"},
-            }
-        }
-
+def test_opencode_import_preserves_scoped_non_bash_patterns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "opencode.json"
+    config.write_text('{"permission":{"read":{"src/**":"allow"},"webfetch":{"domain:github.com":"ask"}}}')
     monkeypatch.setattr(OpencodeAdapter, "config_path", config)
-    monkeypatch.setattr(Path, "exists", mock_exists)
-    monkeypatch.setattr("agentperm.adapters.opencode.read_json", mock_read_json)
-
     rules = list(OpencodeAdapter().import_native_rules())
 
     assert rules == [

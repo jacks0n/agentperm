@@ -13,14 +13,24 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
   plugin now serves OpenCode 2 and OpenCode 1.18.29 or newer, including subagents, Code Mode MCP
   calls and redirected fetches. OpenCode 1 enforces Deny only, because it never calls its
   permission hook. Run `agentperm install` again and restart OpenCode.
+- `agentperm statusline` command for agent TUIs (such as Antigravity CLI), displaying host mode
+  alongside `agentperm: on`, `BYPASS`, or `SKIP-PERMS (LOCKED)`.
 
 ### Changed
 
+- Policy `include` entries skip missing files, missing directories, and unmatched globs.
+  Inaccessible files or directories, invalid entries (including null bytes), and cycles still
+  fail policy loading.
+- Unmapped host tools such as Antigravity's `update_steps` and `ask_question` return `NoOpinion`
+  without loading policies. Wildcard tool rules and pane bypass leave these calls to the host.
 - The OpenCode plugin blocks a tool when the policy check fails, instead of letting it run.
-- The status line says `agentperm: on` instead of `agentperm: guarded`.
 
 ### Fixed
 
+- Codex and OpenCode patch hooks check every write target, including legacy permission
+  payloads and both ends of a move. Ambiguous or incomplete patches are denied.
+- File decisions check symlink destinations before and after normalizing parent traversal.
+  An explicit deny still wins if another policy or patch target fails to load.
 - The Zellij plugin could turn pane bypass on but not off when run headless: it hid itself in an
   endless loop and ignored later keypresses. Reinstall it with `just zellij` and restart sessions
   that have already loaded it.

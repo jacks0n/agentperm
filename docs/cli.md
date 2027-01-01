@@ -6,9 +6,9 @@ Every agentperm command, its flags, and its exit codes. New here? Start with [ge
 agentperm <command> [args]
 ```
 
-Nine subcommands: `api`, `install`, `uninstall`, `import`, `init`, `validate`, `why`, `check`, `edit`.
-Most are run at setup time; `check` is what the agent itself runs at decision time, and
-`validate` / `why` are for inspecting a policy after you change it.
+Ten subcommands: `api`, `statusline`, `install`, `uninstall`, `import`, `init`, `validate`, `why`,
+`check`, `edit`. Most are run at setup time; `check` is what the agent itself runs at decision time,
+and `validate` / `why` are for inspecting a policy after you change it.
 
 ## `install`
 
@@ -22,7 +22,7 @@ agentperm install [--mode auto|rulesync|direct] [--dry-run]
 
 `install` runs in one of two modes; `--mode auto` (the default) picks based on whether `~/.rulesync/` exists.
 
-**Rulesync mode** — when `~/.rulesync/` exists, hook entries are merged into `~/.rulesync/hooks.json` under each agent's block (`claudecode`, `codexcli`, `geminicli`). You re-run `rulesync` afterwards to regenerate per-tool configs from this source of truth. Antigravity, OpenCode, and Kiro are installed directly. The Codex `[features].hooks` flag is Rulesync's responsibility.
+**Rulesync mode** — when `~/.rulesync/` exists, hook entries are merged into `~/.rulesync/hooks.json` under each agent's block (`claudecode`, `codexcli`, `geminicli`). You re-run `rulesync` afterwards to regenerate per-tool configs from this source of truth. Antigravity, OpenCode, Kiro, and Pi are installed directly. The Codex `[features].hooks` flag is Rulesync's responsibility.
 
 **Direct mode** — bypasses rulesync entirely:
 
@@ -135,7 +135,7 @@ Reported as **errors** (exit 1):
 - entries the loader would silently skip — an unparseable rule protects (or allows) nothing
 - redirect decisions that aren't `allow`/`ask`/`deny` (silently ignored at runtime)
 - malformed `allowPaths` or `python.calls` entries
-- malformed includes, unmatched include globs, unreadable fragments, and include cycles
+- malformed includes, unreadable files or directories, and include cycles
 - tool rules that name no [capability](capabilities.md#tool-capabilities), so they never match:
   a native tool name such as `"Grep"` or `"Edit(src/**)"` (the error names the capability to use,
   here `"Read"` or `"Write(src/**)"`), a raw `"mcp__server__tool"` (use `MCP(server.tool)`), or a
@@ -145,8 +145,8 @@ Reported as **warnings** (exit 0 if there are no errors):
 
 - unknown keys anywhere in the file (`"permisions"`, `"denied"`, …)
 
-Run it after every hand edit; a broken policy file otherwise only surfaces as every command
-prompting with `"policy load failed"`.
+Missing includes and globs that match no files are valid. Run `validate` after each hand edit
+to catch mistakes before the next governed request.
 
 ## `why`
 
@@ -241,8 +241,8 @@ Behavior:
 
 1. Read JSON payload from stdin
 2. Parse it via the named adapter into a `Request`
-3. Load the global policy plus policies from the payload cwd, and each resolved target's ancestry
-   for path-bearing structured tools
+3. Defer host-only tools immediately. For governed requests, load the global policy and the
+   directory policies for each file target or, for pathless requests, the payload cwd.
 4. Decide → aggregate → coerce for permission mode
 5. Emit a decisive verdict, or invoke the configured pass-through hook when unresolved
 
@@ -250,8 +250,8 @@ Failure behavior is deliberately split:
 
 - Malformed JSON, a non-object payload, or a payload the selected adapter cannot parse → empty `{}`;
   the host's native flow takes over.
-- A discovered policy file that cannot load → an `Ask` verdict with rationale
-  `"policy load failed: ..."`; the broken policy is visible instead of silently bypassed.
+- If policy discovery fails, an explicit Deny from a readable layer or another target still wins.
+  Otherwise the hook returns `Ask` with the rationale `"policy load failed: ..."`.
 - A mutation payload recognized as a patch but not safely translatable → `Deny`; scoped file rules
   cannot be trusted without a complete target list.
 - A Kiro shell payload without a command → `Ask`, emitted in Kiro's structured permission envelope.
@@ -286,7 +286,7 @@ variable. See [Troubleshooting](troubleshooting.md#1-the-agent-prompted-but-the-
 
 A per-zellij-pane "skip prompts" toggle, analogous to Claude Code's `--dangerously-skip-permissions` but scoped to one pane. Implemented by the [`zellij-plugin/`](../zellij-plugin/README.md) WASM plugin, honored by `check`. OpenCode is the exception: version 2 sessions share one background process, which does not know their pane, and version 1 has no hook that can allow.
 
-When the focused pane has a flag file present, `check` coerces `Decision.Ask` and `Decision.NoOpinion` to `Allow` for that invocation. `Decision.Deny` is unaffected — deny rules still bite (unlike Claude's own `bypassPermissions`, where agentperm defers entirely). Coercing `NoOpinion` matters because Codex prompts on `NoOpinion` (the empty `{}` envelope falls through to its native flow), so suppressing only `Ask` would leave unknown commands prompting under bypass.
+Host-only tools still defer to the host. For governed requests with a pane flag, `check` coerces `Decision.Ask` and `Decision.NoOpinion` to `Allow` for that invocation. `Decision.Deny` is unaffected — deny rules still bite (unlike Claude's own `bypassPermissions`, where agentperm defers entirely). Coercing `NoOpinion` matters because Codex prompts on `NoOpinion` (the empty `{}` envelope falls through to its native flow), so suppressing only `Ask` would leave unknown commands prompting under bypass.
 
 The pane is identified by the pair `(ZELLIJ_SESSION_NAME, ZELLIJ_PANE_ID)` inherited from the agent's process environment. The flag file lives at:
 
@@ -320,6 +320,19 @@ agentperm edit [--global | --local]
   non-zero outside a Git worktree rather than creating a stray file in an unrelated directory.
 
 After editing, run [`validate`](#validate) to catch typos before they cost you protection. The exit code is the editor's own exit code. Rule syntax: [policy reference](policy-reference.md) · [pattern DSL](pattern-dsl.md).
+
+## `statusline`
+
+Renders a compact ANSI status line for agent TUIs (such as Antigravity CLI), reading optional JSON
+context (`cycle_mode`, `sandbox.enabled`) from stdin:
+
+```sh
+agentperm statusline
+```
+
+Combines the host mode with agentperm's active state (`agentperm: on`, `agentperm: BYPASS` when
+[pane bypass](#pane-bypass) is enabled, or `agentperm: SKIP-PERMS (LOCKED)` when an ancestor `agy`
+process was started with `--dangerously-skip-permissions`).
 
 ## Exit codes
 

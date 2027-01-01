@@ -38,7 +38,7 @@ agent's own permission flow. See [architecture.md § Limitations](docs/architect
 
 ## Known gap: project policies are trusted implicitly
 
-Policy discovery always loads `~/.agent-permissions.jsonc`. Shell and non-path tools add **every**
+Policy discovery for governed requests loads `~/.agent-permissions.jsonc`. Shell and non-path tools add **every**
 `.agent-permissions.jsonc` between the filesystem root and the command cwd. Path-bearing tools add
 the corresponding chain for each target, so a repository policy protects its files even when the
 agent runs elsewhere. There is **no trust gating**: a repository you clone can ship a policy file
@@ -69,7 +69,7 @@ Two mechanisms deliberately suppress prompts; both are opt-in and both are bound
 - **Codex full-auto/YOLO** (`approval_policy=never`) uses the same `permission_mode` string in its
   hook payload but has a narrower contract: prompts are disabled while `PreToolUse` hooks still run.
   Agentperm preserves hard denies for direct and code-mode nested tool calls in this mode.
-- **Zellij pane bypass**: a per-pane flag file coerces ask/NoOpinion to allow, but **deny rules
+- **Zellij pane bypass**: a per-pane flag file coerces ask/NoOpinion for governed requests to allow, but **deny rules
   still bite** — which is why it's the recommended alternative to host bypass. Hardening:
   session/pane names are rejected if they contain path-traversal characters; the flag directory
   must be owned by the current uid and not group/world-writable, so another local user cannot
@@ -83,8 +83,11 @@ Two mechanisms deliberately suppress prompts; both are opt-in and both are bound
 - **Recognized malformed operations → fail closed where targets would otherwise be hidden.** An
   unparseable Codex/OpenCode patch denies; a Kiro shell request missing its command asks and blocks.
   This prevents malformed input from bypassing scoped mutation rules.
-- **Malformed policy file → fail closed to ask.** Every decision returns **ask** with a
-  rationale naming the failing file, so a broken policy is loud, not silently permissive.
+- **Policy load errors.** A matching deny from a readable layer or another target still wins.
+  Otherwise governed requests ask with a rationale naming the failing file. Missing includes
+  are optional. Inaccessible fragments, invalid includes, and cycles fail policy loading.
+- **Unmapped native tools** defer to the host without loading policy files. Even a wildcard
+  tool rule applies only to mapped capabilities.
 - **Pass-through hooks are explicitly trusted.** `check --passthrough` executes the configured
   command directly and gives it the original, potentially sensitive hook input only when Agentperm
   cannot allow or deny. Treat the downstream hook configuration as executable code.

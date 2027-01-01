@@ -29,7 +29,9 @@ from .model import (
     ToolRequest,
     Verdict,
     basename,
+    tool_path_arguments,
 )
+from .paths import expand_home, resolve_target_path, target_candidates
 
 _STRICTNESS = {Decision.Deny: 3, Decision.Ask: 2, Decision.Allow: 1, Decision.NoOpinion: 0}
 
@@ -97,6 +99,8 @@ class Policy:
         if isinstance(request, ShellRequest):
             return self._decide_shell(request.pipeline, request.cwd)
         if isinstance(request, ToolRequest):
+            if not request.governed:
+                return Verdict(Decision.NoOpinion, f"ungoverned host tool {request.tool!r}")
             return self._decide_tool(request.tool, request.arguments, request.cwd, path_base)
         if isinstance(request, McpToolRequest):
             return self._decide_mcp_tool(request.server, request.tool)
@@ -290,6 +294,10 @@ class Policy:
                 path_base=path_base,
                 conservative_paths=decision is not Decision.Allow,
             ):
+                if decision is Decision.Allow:
+                    unresolved = _unresolvable_path_error(arguments, cwd, path_base)
+                    if unresolved is not None:
+                        return Verdict(Decision.Ask, f"could not resolve target path: {unresolved}")
                 return Verdict(decision, _format_rule(rule, decision))
         return Verdict(Decision.NoOpinion, f"no rule matched {name!r}")
 
@@ -298,6 +306,21 @@ class Policy:
             if isinstance(rule, McpToolRule) and rule.matches(server, tool):
                 return Verdict(decision, _format_rule(rule, decision))
         return Verdict(Decision.NoOpinion, f"no rule matched MCP({server}.{tool})")
+
+
+def _unresolvable_path_error(arguments: ToolArguments, cwd: Path | None, path_base: Path | None) -> str | None:
+    root = cwd or path_base
+    for _, value in tool_path_arguments(arguments):
+        if "\x00" in value:
+            return "embedded null byte in path"
+        if root is None and not Path(expand_home(value)).is_absolute():
+            continue
+        try:
+            for path in target_candidates(value, root or Path("/")):
+                resolve_target_path(path)
+        except (OSError, RuntimeError, ValueError) as error:
+            return str(error)
+    return None
 
 
 def _format_rule(rule: Rule, decision: Decision) -> str:

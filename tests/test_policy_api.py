@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -20,8 +19,7 @@ from agentperm.policy_api import (
 
 
 def _repository(path: Path) -> None:
-    path.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    (path / ".git").mkdir(parents=True)
 
 
 def _project_target(repo: Path) -> str:

@@ -81,9 +81,17 @@ def _installed_module(
 
 
 @pytest.fixture
-def extension(fake_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def real_pi_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path_factory.mktemp("pi")
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    monkeypatch.setattr(PiAdapter, "extension_path", home / ".pi/agent/extensions/agentperm.ts")
+    return home
+
+
+@pytest.fixture
+def extension(real_pi_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(agentperm.adapters.pi, "resolve_bridge_command", lambda: str(AGENTPERM))
-    path = fake_home / ".pi/agent/extensions/agentperm.ts"
+    path = real_pi_home / ".pi/agent/extensions/agentperm.ts"
     assert PiAdapter().install(InstallMode.Rulesync) == [path]
     assert PiAdapter().install(InstallMode.Direct) == []
     module = path.with_suffix(".mjs")
@@ -148,20 +156,20 @@ def test_extension_prompts_safely_when_tool_input_is_missing(extension: Path) ->
     ],
 )
 def test_extension_fails_closed_for_read_when_bridge_fails(
-    fake_home: Path,
+    real_pi_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     scenario: str,
     script: str | None,
     timeout_ms: int,
 ) -> None:
     if script is None:
-        bridge = str(fake_home / "nonexistent-agentperm")
+        bridge = str(real_pi_home / "nonexistent-agentperm")
     else:
-        stub = fake_home / f"stub-{scenario}"
+        stub = real_pi_home / f"stub-{scenario}"
         stub.write_text(f"#!/bin/sh\n{script}\n")
         stub.chmod(0o755)
         bridge = str(stub)
-    module = _installed_module(fake_home, monkeypatch, bridge, timeout_ms=timeout_ms)
+    module = _installed_module(real_pi_home, monkeypatch, bridge, timeout_ms=timeout_ms)
     outcome = _run_driver(module, {"toolName": "read", "input": {"path": ".env"}}, home=FIXTURES / "allow")
     result = json_at(outcome, "result")
     assert result is not None and json_at(result, "block") is True

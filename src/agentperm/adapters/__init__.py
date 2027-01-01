@@ -14,6 +14,7 @@ from .pi import PiAdapter
 
 _GEMINI_TOOL_NAMES = agent_tool_names(AgentName.Gemini)
 _KIRO_TOOL_NAMES = agent_tool_names(AgentName.Kiro)
+_CODEX_ONLY_TOOL_NAMES = (agent_tool_names(AgentName.Codex) - agent_tool_names(AgentName.Claude)) | {"apply_patch"}
 
 ADAPTERS: dict[AgentName, AgentAdapter] = {
     AgentName.Claude: ClaudeAdapter(),
@@ -40,17 +41,17 @@ def select_adapter(agent: AgentName, event: str, payload: JsonObject) -> AgentAd
         return ADAPTERS[AgentName.Gemini]
     if event == "tool_call":
         return ADAPTERS[AgentName.Pi]
+    if event in ("permission.ask", "permission.asked", "tool.execute.before"):
+        return ADAPTERS[AgentName.Opencode]
+    if event == "PermissionRequest" and isinstance(payload.get("permission"), dict):
+        return ADAPTERS[AgentName.Codex]
     tool_name = payload.get("tool_name")
     if isinstance(tool_name, str) and tool_name in _GEMINI_TOOL_NAMES:
         return ADAPTERS[AgentName.Gemini]
     if isinstance(tool_name, str) and tool_name in _KIRO_TOOL_NAMES:
         return ADAPTERS[AgentName.Kiro]
-    if event == "PermissionRequest" and isinstance(payload.get("permission"), dict):
+    if isinstance(tool_name, str) and tool_name in _CODEX_ONLY_TOOL_NAMES:
         return ADAPTERS[AgentName.Codex]
-    if event == "PermissionRequest":
-        return ADAPTERS[AgentName.Claude]
-    if event in ("permission.ask", "permission.asked"):
-        return ADAPTERS[AgentName.Opencode]
     return ADAPTERS[AgentName.Claude]
 
 

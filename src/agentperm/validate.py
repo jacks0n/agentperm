@@ -16,6 +16,7 @@ from .config import POLICY_VERSION
 from .domain import Capability, JsonObject, JsonValue, NamedTool, native_capability
 from .errors import PolicyError
 from .json_boundary import decode_jsonc
+from .policy_includes import include_patterns
 from .rules import parse_rule
 
 _TOP_LEVEL_KEYS = frozenset({"version", "include", "permissions", "shell", "python"})
@@ -34,7 +35,7 @@ class Finding:
 def validate_policy_file(path: Path) -> list[Finding]:
     try:
         text = path.read_text()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         return [Finding("error", f"unreadable: {error}")]
     return validate_policy_text(text)
 
@@ -55,11 +56,10 @@ def validate_policy_text(text: str) -> list[Finding]:
     if version is not None and version != POLICY_VERSION:
         findings.append(Finding("warning", f"unsupported version {version!r} (expected {POLICY_VERSION})"))
 
-    include = data.get("include")
-    if include is not None and (
-        not isinstance(include, list) or not all(isinstance(item, str) and item.strip() for item in include)
-    ):
-        findings.append(Finding("error", "'include' must be an array of non-empty path or glob strings"))
+    try:
+        include_patterns(data)
+    except PolicyError as error:
+        findings.append(Finding("error", str(error)))
 
     findings.extend(_validate_permissions(data))
     findings.extend(_validate_redirection(data))

@@ -7,10 +7,13 @@ The policy file is JSON-with-comments (JSON5-compatible). Policies can live at:
 - `~/.agent-permissions.jsonc` — global policy
 - `<any-directory>/.agent-permissions.jsonc` — directory-scoped policy
 
-The global policy is always loaded. Requests load every policy from the filesystem root through the
-command's working directory. Path-bearing tools, and paths named by shell commands, also load policies
-from each target's ancestry, so a target project's protections apply even when the agent runs in a
-different checkout. Duplicate paths are loaded once. Deny rules union and always win. Ask and Allow
+For governed requests, agentperm loads the global policy and the directory policies from the
+filesystem root to the relevant location. Shell and other pathless requests use the hook's working
+directory. Structured file tools use each target's ancestry, including both the supplied path and
+its symlink destination. This protects files even when the agent runs in a different checkout.
+Host-only tools skip policy discovery.
+
+Duplicate paths are loaded once. Deny rules union and always win. Ask and Allow
 use nearest-policy precedence within each target chain, with Ask before Allow inside one logical
 layer. Other override-style settings prefer layers closer to the applicable cwd or target.
 
@@ -47,10 +50,14 @@ union rather than replace. Relative permission paths and `allowPaths` in every i
 are anchored to the directory containing the root policy, as if the fragment's contents appeared
 directly in that root file.
 
-Includes are fail-safe. An entry that matches no files, an unreadable included file, malformed
-`include` data, or an include cycle fails the policy load. In particular, do not use a glob that
-also matches the file declaring it. `agentperm validate` follows includes and reports each source
-file; `agentperm why` lists every contributing file.
+Use an array of nonblank strings for `include`. Missing files, missing directories, and globs
+that match no files contribute no rules. This makes `~/.agent-permissions.local.jsonc` and
+`.agent-permissions.d/*.jsonc` useful for optional local overrides.
+
+Unreadable files, inaccessible directories, malformed entries (including null bytes), and include
+cycles raise `PolicyError`. A glob that matches its own declaring file creates a cycle.
+`agentperm validate` follows existing includes and reports each source file.
+`agentperm why` lists every contributing file.
 
 ## Top-level shape
 
@@ -250,14 +257,14 @@ these before matching, so a rule means the same thing on every agent and every h
 ```jsonc
 "Read"           // exact match
 "Web*"           // prefix glob: WebFetch and WebSearch
-"*"              // every tool, including tools with no capability
+"*"              // every governed capability
 ```
 
 Native tool names (`Grep`, `Edit`, `read_file`, `webfetch`, …) never match, and
-`agentperm validate` reports them as errors naming the capability to use. Native tools without a
-capability (subagents, todo lists, plan mode, …) reach no rule except `"*"`, so the host's own
-permission flow decides them. [Tool capabilities](capabilities.md#tool-capabilities) lists every
-native tool each agent maps.
+`agentperm validate` reports them as errors naming the capability to use. Host-only tools such as
+`update_steps` and `ask_question` defer directly to the host without loading policy files.
+Even `"*"` matches only mapped capabilities.
+[Tool capabilities](capabilities.md#tool-capabilities) lists every native tool each agent maps.
 
 MCP tools use their own host-independent syntax; native host spellings do not belong in policy:
 

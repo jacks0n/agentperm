@@ -12,8 +12,9 @@ agentperm install
 
 The dry run prints files agentperm would change. `install` adds hooks for the supported agents it
 finds; it does not replace their native permission settings. In auto mode it uses Rulesync when
-`~/.rulesync/` exists, otherwise it writes native hook configuration directly. OpenCode's plugin is
-always installed directly. See [CLI: install](cli.md#install) for exact paths and modes.
+`~/.rulesync/` exists, otherwise it writes native hook configuration directly. Antigravity,
+OpenCode, Kiro, and Pi are always installed directly. See [CLI: install](cli.md#install) for exact
+paths and modes.
 
 With no policy, agentperm returns no opinion and the host continues its native flow. See the
 [Codex adapter notes](adapters.md#pass-through-to-other-permissionrequest-integrations) when
@@ -147,8 +148,8 @@ appropriate.
 ## Policy locations and trust
 
 - `~/.agent-permissions.jsonc` applies globally.
-- Requests load `.agent-permissions.jsonc` files from the request cwd's ancestry.
-- Path-bearing tools, and paths named by shell commands, also load policies from each target's ancestry.
+- Shell and pathless tool requests load `.agent-permissions.jsonc` files from the request cwd's ancestry.
+- Structured file tools load policies from each target's ancestry.
 - Relative path patterns use the root policy directory; included fragments inherit that anchor.
 - `agentperm edit --local` targets the current Git repository root.
 

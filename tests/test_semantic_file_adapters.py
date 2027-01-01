@@ -144,6 +144,10 @@ def test_codex_apply_patch_maps_every_mutation_to_write() -> None:
     "command",
     [
         "not a patch",
+        "*** Begin Patch\n*** Add File: src/a\n *** Delete File: secret\n*** End Patch",
+        "*** Begin Patch\n*** Add File: a\u2028b\n*** End Patch",
+        "*** Begin Patch\n*** Add File: a\x00b\n*** End Patch",
+        "*** Begin Patch\n*** Update File: a\n*** Move to: b\\c\n*** End Patch",
         "*** Begin Patch\n*** Unknown File: generated/x.py\n*** End Patch",
         "*** Begin Patch\n*** Move to: generated/x.py\n*** End Patch",
     ],

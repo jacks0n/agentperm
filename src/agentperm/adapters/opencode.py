@@ -206,48 +206,28 @@ class OpencodeAdapter(AgentAdapter):
 
     def parse_event(self, payload: JsonObject, event_name: str) -> Request | None:
         if event_name == "tool.execute.before":
-            tool_name = payload.get("tool_name")
-            if not isinstance(tool_name, str):
+            name = payload.get("tool_name")
+            raw = payload.get("tool_input")
+            arguments: JsonObject = raw if isinstance(raw, dict) else {}
+        else:
+            permission = payload.get("permission")
+            if not isinstance(permission, dict):
                 return None
-            tool_input_raw = payload.get("tool_input")
-            tool_input: JsonObject = tool_input_raw if isinstance(tool_input_raw, dict) else {}
-            cwd_raw = payload.get("cwd")
-            cwd = Path(cwd_raw) if isinstance(cwd_raw, str) else None
-            if tool_name in SHELL_TOOLS[AgentName.Opencode]:
-                command = tool_input.get("command")
-                return ShellRequest(
-                    parse_pipeline(command if isinstance(command, str) else ""),
-                    cwd=cwd,
-                )
-            if tool_name in _OPENCODE_PATCH_TOOLS:
-                patch = tool_input.get("patchText")
-                return parse_apply_patch_request(patch if isinstance(patch, str) else "", cwd)
-            mcp_request = _opencode_mcp_request(payload, tool_name, tool_arguments(tool_input), cwd)
-            if mcp_request is not None:
-                return mcp_request
-            return tool_request(AgentName.Opencode, tool_name, tool_input, cwd)
+            name = permission.get("type")
+            metadata = permission.get("metadata")
+            arguments = metadata if isinstance(metadata, dict) else permission
 
-        permission = payload.get("permission")
-        if not isinstance(permission, dict):
+        if not isinstance(name, str):
             return None
-        permission_type = permission.get("type")
-        metadata_raw = permission.get("metadata")
-        metadata: JsonObject = metadata_raw if isinstance(metadata_raw, dict) else permission
         cwd_raw = payload.get("cwd")
         cwd = Path(cwd_raw) if isinstance(cwd_raw, str) else None
-        if permission_type == "bash":
-            command = metadata.get("command")
+        if name in SHELL_TOOLS[AgentName.Opencode]:
+            command = arguments.get("command")
             return ShellRequest(parse_pipeline(command if isinstance(command, str) else ""), cwd=cwd)
-        if permission_type in _OPENCODE_PATCH_TOOLS:
-            patch = metadata.get("patchText")
-            if isinstance(patch, str):
-                return parse_apply_patch_request(patch, cwd)
-        if isinstance(permission_type, str):
-            mcp_request = _opencode_mcp_request(payload, permission_type, tool_arguments(metadata), cwd)
-            if mcp_request is not None:
-                return mcp_request
-            return tool_request(AgentName.Opencode, permission_type, metadata, cwd)
-        return None
+        if name in _OPENCODE_PATCH_TOOLS:
+            return parse_apply_patch_request(arguments.get("patchText"), cwd)
+        mcp = _opencode_mcp_request(payload, name, tool_arguments(arguments), cwd)
+        return mcp or tool_request(self.name, name, arguments, cwd)
 
     def write_verdict(self, verdict: Verdict, event_name: str) -> int:
         if verdict.decision is Decision.NoOpinion:

@@ -228,10 +228,11 @@ def test_other_native_tools_resolve_to_one_capability(
         ("kiro", "delegate"),
         ("kiro", "todo"),
         ("pi", "codemode"),
+        ("pi", "Read"),  # Pi only maps lowercase read.
     ],
 )
 def test_unmapped_native_tools_defer_to_the_host(agent: str, tool: str) -> None:
-    for capability in _CAPABILITIES:
+    for capability in (*_CAPABILITIES, "*"):
         assert _decide(agent, tool, {"prompt": "x", "path": "src/a.py"}, capability) is Decision.NoOpinion
 
 

@@ -125,14 +125,14 @@ def test_named_tool_exact_match() -> None:
     assert NamedTool("Read").matches("Write") is False
 
 
-def test_named_tool_wildcard_matches_anything() -> None:
+def test_named_tool_wildcard_matches_only_capabilities() -> None:
     assert NamedTool("*").matches("Read") is True
-    assert NamedTool("*").matches("WeirdMcpTool") is True
+    assert NamedTool("*").matches("WeirdMcpTool") is False
 
 
 def test_named_tool_prefix_glob() -> None:
-    assert NamedTool("Deferred*").matches("DeferredRead") is True
-    assert NamedTool("Deferred*").matches("Read") is False
+    assert NamedTool("Web*").matches("WebFetch") is True
+    assert NamedTool("Web*").matches("Read") is False
 
 
 @pytest.mark.parametrize(
@@ -348,21 +348,18 @@ def test_deny_tool_path_rule_cannot_be_bypassed_through_symlink(tmp_path: Path) 
     assert verdict.decision is Decision.Deny
 
 
-def test_allow_tool_path_rule_does_not_follow_symlink_outside_scope(tmp_path: Path) -> None:
+@pytest.mark.parametrize("target", ["generated/linked/client.py", "generated/missing/../linked/client.py"])
+def test_allow_tool_path_rule_does_not_follow_symlink_outside_scope(tmp_path: Path, target: str) -> None:
     generated = tmp_path / "generated"
     generated.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
     (generated / "linked").symlink_to(outside, target_is_directory=True)
 
-    verdict = Policy(allow=(NamedTool("Write", "generated/**"),)).decide(
-        ToolRequest(
-            "Write",
-            (("file_path", "generated/linked/client.py"),),
-            cwd=tmp_path,
-        )
-    )
-    assert verdict.decision is Decision.NoOpinion
+    relative = ToolRequest("Write", (("file_path", target),), cwd=tmp_path)
+    absolute = ToolRequest("Write", (("file_path", str(tmp_path / target)),))
+    assert Policy(allow=(NamedTool("Write", "generated/**"),)).decide(relative).decision is Decision.NoOpinion
+    assert Policy(allow=(NamedTool("Write", f"{generated}/**"),)).decide(absolute).decision is Decision.NoOpinion
 
 
 def test_compound_request_uses_strictest_semantic_file_verdict() -> None:
@@ -437,11 +434,12 @@ def test_named_tool_domain_idna_normalizes_host() -> None:
     )
 
 
-def test_named_tool_glob_specifier_matches_path_field() -> None:
-    rule = NamedTool("Read", "/etc/**")
-    assert rule.matches("Read", (("file_path", "/etc/passwd"),)) is True
-    assert rule.matches("Read", (("file_path", "/etc/ssl/cert.pem"),)) is True  # ** crosses /
-    assert rule.matches("Read", (("file_path", "/home/user/x"),)) is False
+def test_named_tool_glob_specifier_matches_path_field(tmp_path: Path) -> None:
+    config = tmp_path / "etc"
+    rule = NamedTool("Read", f"{config}/**")
+    assert rule.matches("Read", (("file_path", str(config / "passwd")),))
+    assert rule.matches("Read", (("file_path", str(config / "ssl/cert.pem")),))
+    assert not rule.matches("Read", (("file_path", str(tmp_path / "other")),))
     # `*` stays within one segment; the same mechanism scopes any tool, not just Read
     assert NamedTool("Write", "src/*").matches("Write", (("file_path", "src/main.py"),)) is True
     assert NamedTool("Write", "src/*").matches("Write", (("file_path", "src/sub/secret"),)) is False

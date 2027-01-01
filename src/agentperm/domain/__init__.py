@@ -35,6 +35,9 @@ from .model import (
     BashOption as BashOption,
 )
 from .model import (
+    Capability as Capability,
+)
+from .model import (
     CompoundRequest as CompoundRequest,
 )
 from .model import (
@@ -119,17 +122,12 @@ from .model import (
     basename as basename,
 )
 from .model import (
-    expand_home as expand_home,
-)
-from .model import (
     tool_arguments as tool_arguments,
 )
 from .model import (
     tool_path_arguments as tool_path_arguments,
 )
-from .tools import (
-    Capability as Capability,
-)
+from .paths import expand_home as expand_home
 from .tools import (
     agent_tool_names as agent_tool_names,
 )

@@ -106,7 +106,9 @@ See [Policy reference: Inert command names](policy-reference.md#inert-command-na
 
 ### 8. The policy file is broken
 
-A parse error in any discovered `.agent-permissions.jsonc` causes agentperm to emit `Ask` for **every command**, with rationale `"policy load failed: ..."` naming the failing file. Lint your policies to find the problem:
+If a policy fails to load, governed requests return `Ask` with `"policy load failed: ..."`
+unless a readable layer or another target explicitly denies the operation. Host-only tools skip
+policy loading. Missing optional includes are valid. To check the files that do exist, run
 
 ```sh
 agentperm validate
@@ -128,9 +130,8 @@ The rationale names the exact rule that allowed it. Remember that **`deny` beats
 
 ### Did a directory policy widen things?
 
-Agentperm loads the global policy and every `.agent-permissions.jsonc` from the filesystem root to the
-command cwd. Path-bearing tools and paths named by shell commands also use each target's ancestry;
-`agentperm why` lists the cwd policy chain, while its verdict includes applicable target policies.
+Governed requests load the global policy. Shell commands use the policies from the filesystem root
+to the command cwd, which `agentperm why` lists. Structured file tools use each target's ancestry.
 Every matching Deny applies. For Ask and Allow, the nearest
 matching file wins, so a directory Allow can explain an unexpectedly silent operation and a
 directory Ask can narrow a global Allow. Relative path rules are anchored to their root policy, not
@@ -140,7 +141,7 @@ the agent cwd. A policy file checked into a cloned repository deserves review li
 ### Is bypass mode on?
 
 Claude host bypass makes agentperm return NoOpinion for every result, including Deny. Pane bypass is
-different: it changes Ask and NoOpinion to Allow while preserving Deny. If a command ran despite a
+limited to governed requests. It changes Ask and NoOpinion to Allow while preserving Deny. If a command ran despite a
 deny, check which bypass is active and inspect the trace's `coercion` field. See
 [Security: bypass surfaces](../SECURITY.md#bypass-surfaces).
 

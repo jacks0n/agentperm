@@ -85,8 +85,9 @@ deny        Write src/generated/client.py                        "Generated — 
 ```
 
 The last line is one capability for every host: Claude `Edit`/`Write`/`NotebookEdit`, Codex
-`apply_patch`, OpenCode `edit`, Gemini `replace`, and Kiro `fs_write` are all `Write`, so a create,
-an overwrite, and an in-place edit are one decision. Likewise supported native read, list, glob,
+`apply_patch`, OpenCode `edit`, Gemini `replace`, Kiro `fs_write`, Antigravity
+`write_file`/`edit_file`, and Pi `write`/`edit` are all `Write`, so a create, an overwrite, and an
+in-place edit are one decision. Likewise supported native read, list, glob,
 and search tools are `Read` ([tool capabilities](docs/capabilities.md#tool-capabilities)). A shell
 call remains `Shell` even when it runs `cat`, `grep`, or another file reader; current Codex textual
 reads therefore use `Shell` rules. Real parsers, not regex: tree-sitter-bash for
@@ -131,7 +132,7 @@ embedding a personal hotkey.
 | `git -C . status`, `--region=x`, `-la` vs `-al` | a new rule each time | one rule: `values(…)`, `only(…)`, `{a,b}`, `*` |
 | Pipes, `&&`, `bash -c`, `$(…)`, heredocs | defeated by the first `\|` | decomposed; strictest segment wins |
 | Python, SQL, file edits | strings | AST, SQL effect classification, semantic `Write` |
-| Five agents | five formats to keep in sync | one file, wired through each agent's native hooks |
+| Seven agents | seven formats to keep in sync | one file, wired through each agent's native hooks |
 | "Why was I prompted?" | guess | `agentperm why`, per-rule `reason`, opt-in JSONL traces |
 
 Sandboxes are a different tool: they contain what runs, agentperm decides what runs. Use both.
@@ -144,7 +145,8 @@ Sandboxes are a different tool: they contain what runs, agentperm decides what r
   fragments inherit that root anchor; absolute patterns can cover paths anywhere.
 - **Deny anywhere is a floor.** For Ask and Allow the nearest matching policy wins, so a project can
   allow something your global policy asks about — but never un-deny anything.
-- Any policy file can `include` explicit paths or globs; fragments merge into that same layer.
+- Any policy file can `include` explicit paths or globs; fragments merge into that same layer
+  (missing files and unmatched globs are skipped).
 - Directory policies are not trust-gated. Review a cloned repo's `.agent-permissions.jsonc` the same
   way you review its `.envrc`.
 
@@ -187,8 +189,8 @@ off by default, and unredacted. Threat model, bypass surfaces, and failure behav
 ## Zellij pane bypass
 
 The bundled [Zellij plugin](zellij-plugin/) adds a per-pane "skip prompts" toggle: Ask and
-no-opinion become Allow for that pane only, Deny still holds — far narrower than a host-wide
-"dangerously skip permissions" mode.
+no-opinion become Allow for governed requests in that pane only, Deny still holds, and host-only
+tools still defer — far narrower than a host-wide "dangerously skip permissions" mode.
 
 ## Documentation
 

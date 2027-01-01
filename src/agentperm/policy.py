@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import subprocess
@@ -27,6 +26,7 @@ from .domain import (
 from .errors import PolicyError
 from .fileio import atomic_write
 from .json_boundary import decode_jsonc
+from .policy_includes import expand_include, include_patterns
 from .rules import parse_rule
 
 _REDIRECT_DECISION_VALUES = frozenset({Decision.Allow.value, Decision.Ask.value, Decision.Deny.value})
@@ -52,7 +52,10 @@ class PolicyLayer:
 
 def load_policy_file(path: Path) -> PolicyFile:
     """Load one policy document without following its ``include`` entries."""
-    return parse_policy_text(path.read_text(), str(path))
+    try:
+        return parse_policy_text(path.read_text(), str(path))
+    except (OSError, UnicodeDecodeError) as error:
+        raise PolicyError(f"{path}: unreadable ({error})") from error
 
 
 def load_policy_layer(path: Path) -> PolicyFile:
@@ -76,58 +79,33 @@ def resolve_policy_paths(path: Path) -> tuple[Path, ...]:
 
 def _load_policy_sources(path: Path) -> tuple[tuple[Path, PolicyFile], ...]:
     loaded: set[Path] = set()
-    active: list[tuple[Path, Path]] = []
+    active: dict[Path, Path] = {}
     sources: list[tuple[Path, PolicyFile]] = []
 
     def visit(candidate: Path) -> None:
         source_path = candidate.expanduser().absolute()
-        identity = source_path.resolve()
-        active_identities = [item_identity for item_identity, _ in active]
-        if identity in active_identities:
-            start = active_identities.index(identity)
-            cycle = [*(item_path for _, item_path in active[start:]), source_path]
+        identity = source_path.resolve(strict=True)
+        if identity in active:
+            start = list(active).index(identity)
+            cycle = [*list(active.values())[start:], source_path]
             raise PolicyError("include cycle: " + " -> ".join(str(item) for item in cycle))
         if identity in loaded:
             return
-        try:
-            policy_file = load_policy_file(source_path)
-        except OSError as error:
-            raise PolicyError(f"{source_path}: unreadable ({error})") from error
+        policy_file = load_policy_file(source_path)
 
-        active.append((identity, source_path))
-        for pattern in _include_patterns(policy_file.raw, source_path):
-            for included in _expand_include(pattern, source_path):
+        active[identity] = source_path
+        for pattern in include_patterns(policy_file.raw):
+            for included in expand_include(pattern, source_path):
                 visit(included)
-        active.pop()
+        del active[identity]
         loaded.add(identity)
         sources.append((source_path, policy_file))
 
-    visit(path)
+    try:
+        visit(path)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise PolicyError(f"{path}: {error}") from error
     return tuple(sources)
-
-
-def _include_patterns(data: JsonObject, source: Path) -> tuple[str, ...]:
-    raw = data.get("include")
-    if raw is None:
-        return ()
-    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
-        raise PolicyError(f"{source}: include must be an array of non-empty path or glob strings")
-    return tuple(item for item in raw if isinstance(item, str))
-
-
-def _expand_include(pattern: str, source: Path) -> tuple[Path, ...]:
-    expanded = Path(pattern).expanduser()
-    absolute_pattern = expanded if expanded.is_absolute() else source.parent / expanded
-    matches = tuple(
-        sorted(
-            (Path(match) for match in glob.glob(str(absolute_pattern), recursive=True, include_hidden=True)),
-            key=lambda match: str(match),
-        )
-    )
-    files = tuple(match for match in matches if match.is_file())
-    if not files:
-        raise PolicyError(f"{source}: include {pattern!r} matched no files")
-    return files
 
 
 def _combine_same_layer(policy_files: tuple[Policy, ...]) -> Policy:
@@ -163,6 +141,10 @@ def parse_policy_text(text: str, source: str) -> PolicyFile:
         raise PolicyError(f"{source}: invalid JSON/JSONC ({error})") from error
     if not isinstance(data, dict):
         raise PolicyError(f"{source}: top-level must be an object")
+    try:
+        include_patterns(data)
+    except PolicyError as error:
+        raise PolicyError(f"{source}: {error}") from error
     return PolicyFile(policy=_policy_from_dict(data), raw=data)
 
 
@@ -286,18 +268,25 @@ def save_policy_file(path: Path, policy_file: PolicyFile) -> None:
     atomic_write(path, json.dumps(raw, indent=2) + "\n")
 
 
+def _safe_resolve(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return Path(os.path.abspath(path))
+
+
 def _policy_paths(cwd: Path | None, *, resolve_cwd: bool = True) -> tuple[Path, ...]:
     """Policy files in merge order: global, then filesystem root through ``cwd``."""
     global_path = Path.home() / POLICY_FILENAME
     paths = [global_path]
-    seen = {global_path.resolve()}
+    seen = {_safe_resolve(global_path)}
     if cwd is None:
         return tuple(paths)
 
-    resolved_cwd = cwd.resolve() if resolve_cwd else Path(os.path.abspath(cwd))
+    resolved_cwd = _safe_resolve(cwd) if resolve_cwd else Path(os.path.abspath(cwd))
     for directory in reversed((resolved_cwd, *resolved_cwd.parents)):
         candidate = directory / POLICY_FILENAME
-        identity = candidate.resolve()
+        identity = _safe_resolve(candidate)
         if identity in seen:
             continue
         paths.append(candidate)
@@ -305,9 +294,53 @@ def _policy_paths(cwd: Path | None, *, resolve_cwd: bool = True) -> tuple[Path, 
     return tuple(paths)
 
 
+def _policy_file_exists(path: Path) -> bool:
+    """Whether ``path`` exists, failing closed on access errors or symlink loops."""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError) as error:
+        raise PolicyError(f"{path}: {error}") from error
+    return True
+
+
 def existing_policy_paths(cwd: Path | None = None) -> tuple[Path, ...]:
     """The policy files runtime discovery would actually load for ``cwd``, in merge order."""
-    return tuple(source for path in _policy_paths(cwd) if path.exists() for source in resolve_policy_paths(path))
+    return tuple(
+        source for path in _policy_paths(cwd) if _policy_file_exists(path) for source in resolve_policy_paths(path)
+    )
+
+
+def discover_policy_layers(
+    cwd: Path | None = None, *, preserve_symlinks: bool = False
+) -> tuple[tuple[PolicyLayer, ...], PolicyError | None]:
+    """Load all readable policy layers along ``cwd``, deferring the first discovery error."""
+    layers: list[PolicyLayer] = []
+    first_error: PolicyError | None = None
+    for path in _policy_paths(cwd, resolve_cwd=not preserve_symlinks):
+        try:
+            if not _policy_file_exists(path):
+                continue
+            sources = _load_policy_sources(path)
+            anchor = path.parent.resolve(strict=True)
+            bound_policy = _bind_runtime_paths(
+                _combine_same_layer(tuple(source.policy for _, source in sources)),
+                anchor,
+            )
+        except (PolicyError, OSError, RuntimeError, ValueError) as error:
+            if first_error is None:
+                first_error = error if isinstance(error, PolicyError) else PolicyError(f"{path}: {error}")
+            continue
+        layers.append(
+            PolicyLayer(
+                root=path,
+                anchor=anchor,
+                sources=tuple(source_path for source_path, _ in sources),
+                policy=bound_policy,
+            )
+        )
+    return tuple(layers), first_error
 
 
 def policy_layers(cwd: Path | None = None, *, preserve_symlinks: bool = False) -> tuple[PolicyLayer, ...]:
@@ -317,24 +350,10 @@ def policy_layers(cwd: Path | None = None, *, preserve_symlinks: bool = False) -
     root policy that included them. ``preserve_symlinks`` keeps the supplied
     target's lexical ancestry for conservative cross-symlink discovery.
     """
-    layers: list[PolicyLayer] = []
-    for path in _policy_paths(cwd, resolve_cwd=not preserve_symlinks):
-        if not path.exists():
-            continue
-        sources = _load_policy_sources(path)
-        anchor = path.parent.resolve(strict=False)
-        layers.append(
-            PolicyLayer(
-                root=path,
-                anchor=anchor,
-                sources=tuple(source_path for source_path, _ in sources),
-                policy=_bind_runtime_paths(
-                    _combine_same_layer(tuple(source.policy for _, source in sources)),
-                    anchor,
-                ),
-            )
-        )
-    return tuple(layers)
+    layers, error = discover_policy_layers(cwd, preserve_symlinks=preserve_symlinks)
+    if error is not None:
+        raise error
+    return layers
 
 
 def _bind_runtime_paths(policy: Policy, anchor: Path) -> Policy:
@@ -372,11 +391,8 @@ def merged_policy(cwd: Path | None = None, *, local_root: Path | None = None) ->
         raise TypeError("merged_policy accepts either cwd or local_root, not both")
     search_from = cwd if cwd is not None else local_root
     policy = Policy()
-    for path in _policy_paths(search_from):
-        if not path.exists():
-            continue
-        layer = _bind_runtime_paths(load_policy_layer(path).policy, path.parent.resolve(strict=False))
-        policy = policy.merged_with(layer)
+    for layer in policy_layers(search_from):
+        policy = policy.merged_with(layer.policy)
     return policy
 
 

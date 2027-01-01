@@ -17,6 +17,19 @@ from agentperm import (
     OpencodeAdapter,
     PiAdapter,
 )
+from tests.memory_fs import workspace
+
+
+@pytest.fixture(autouse=True)
+def disable_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Prevent a developer's .env from enabling real trace writes.
+    monkeypatch.setenv("AGENTPERM_TRACE", "")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+
+
+@pytest.fixture
+def tmp_path(monkeypatch: pytest.MonkeyPatch) -> Path:
+    return workspace(monkeypatch)
 
 
 @pytest.fixture

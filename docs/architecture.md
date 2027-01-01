@@ -25,7 +25,7 @@ class Decision(StrEnum):
     NoOpinion = "no-opinion"
 ```
 
-A `Verdict` is a `Decision` plus a human-readable rationale. `NoOpinion` means "the policy doesn't speak to this" — agentperm returns an empty payload and the host agent falls back to its native permission flow.
+A `Verdict` is a `Decision` plus a human-readable rationale. `NoOpinion` means "the policy doesn't speak to this" — the adapter delegates to the host or its fallback permission flow.
 
 Aggregation strictness is `Deny > Ask > Allow > NoOpinion`; this combines segments or compound
 children after policy-layer precedence has selected each child verdict.
@@ -35,20 +35,21 @@ children after policy-layer precedence has selected each child verdict.
 ```python
 class Request: ...
 @dataclass(frozen=True) class ShellRequest(Request): pipeline: Pipeline; cwd: Path | None
-@dataclass(frozen=True) class ToolRequest(Request): tool: str; arguments: ToolArguments; cwd: Path | None
+@dataclass(frozen=True) class ToolRequest(Request): tool: str; arguments: ToolArguments; cwd: Path | None; host_only: bool
 @dataclass(frozen=True) class McpToolRequest(Request): server: str; tool: str; arguments: ToolArguments; cwd: Path | None
 @dataclass(frozen=True) class CompoundRequest(Request): requests: tuple[Request, ...]
 @dataclass(frozen=True) class RejectedRequest(Request): rationale: str
 ```
 
-Every adapter parses its native hook payload into these semantic types. `ShellRequest` carries a
-parsed `Pipeline`; `ToolRequest` carries a canonical tool capability (e.g. `"Write"`,
-`"WebFetch"`); and `McpToolRequest` carries the separately decoded server and tool identity.
-`CompoundRequest` represents one native operation with several semantic effects; the strictest
-child verdict wins. `RejectedRequest` fails closed when a mutation payload cannot be translated
-safely. Before policy evaluation, the CLI recursively attaches the hook cwd to every path-bearing
-child so relative request targets resolve consistently. It then evaluates each target against
-policies discovered from that target's ancestry.
+Adapters translate hook payloads into semantic requests. A `ShellRequest` carries a parsed
+`Pipeline`. A `ToolRequest` carries a capability such as `Write` or `WebFetch`. Adapters mark
+unmapped native names as `host_only` so even a custom tool named `Read` can defer to its host.
+These requests return `NoOpinion` without policy discovery or pane bypass. An `McpToolRequest`
+carries the server and tool identity separately.
+
+A `CompoundRequest` represents several effects of one operation. The CLI attaches the hook cwd
+to each path-bearing child before evaluation. A `RejectedRequest` denies an unsafe mutation
+without loading policy files.
 
 ### Rule
 
@@ -71,8 +72,8 @@ adapter has decoded its own MCP name.
 ### Policy
 
 `Policy` is `(deny, ask, allow)` plus feature-specific policy objects. Runtime discovery preserves
-each root policy as a layer with its directory anchor and included sources. Requests use cwd
-ancestry; path-bearing structured tools also use each target ancestry. Relative path rules are
+each root policy as a layer with its directory anchor and included sources. Shell and pathless
+requests use cwd ancestry. Structured file tools use each target's ancestry. Relative path rules are
 matched from the layer anchor, while included fragments inherit their root layer's anchor. Deny
 rules union into a non-overridable floor. Ask and Allow retain layer order: the nearest layer is
 evaluated first, with Ask before Allow within that layer. A project Allow can therefore whitelist a
@@ -105,7 +106,7 @@ agent hook payload
 adapter.parse_event   →  Request | None
        │
        ▼
-target-aware policy discovery → policy.decide(request)
+target-aware policy discovery for governed requests → policy.decide(request)
        │
        ▼  (per-segment or per-child)
 aggregate(verdicts)   →  Verdict
@@ -131,7 +132,8 @@ For a compound like `cat foo | head -60`, agentperm produces a `Verdict` per seg
 
 `CompoundRequest` uses the same aggregation for semantic file operations, including
 Allow + NoOpinion → Ask. `RejectedRequest` always denies because a claimed mutation that cannot be
-translated cannot be scoped safely.
+translated cannot be scoped safely. An explicit Deny from any readable layer or target still wins
+if another policy fails to load. Otherwise discovery raises `PolicyError` and the hook asks.
 
 ### Semantic file mutations
 
@@ -327,6 +329,8 @@ src/agentperm/
 ├── __init__.py           Re-export shim — all public names importable from `agentperm`
 ├── domain/
 │   ├── model.py          Core Decision, Verdict, Rule and Request value objects
+│   ├── paths.py          Tool target resolution and path glob matching
+│   ├── tools.py          Native tool mappings
 │   ├── mcp.py            Canonical MCP request and rule value objects
 │   └── evaluation.py     Policy decision and precedence engine
 ├── shell.py              Tree-sitter Bash → Pipeline (parse_pipeline, segment extraction)
@@ -343,10 +347,11 @@ src/agentperm/
 │   ├── python_adapters.py  Library-specific Python-to-SQL unwrapping
 │   ├── python_analysis.py  Python SQL capture orchestration and policy evaluation
 │   └── python_capture.py   Bounded static SQL-source resolution
-├── adapters/             Host adapters and shared apply_patch translation
 ├── rules.py              Rule parsing: string/dict → Rule objects
 ├── mcppattern.py         MCP identity pattern parsing and matching
 ├── policy.py             Policy file I/O (load, save, merge)
+├── policy_includes.py    Include validation and glob expansion
+├── scoped_policy.py      Target-aware policy discovery and decisions
 ├── cli.py                CLI entry point (install, uninstall, import, init, validate, why, check, edit)
 ├── validate.py           Policy linting (`agentperm validate`)
 ├── templates/            Bundled rule templates (`agentperm init`)
@@ -355,6 +360,8 @@ src/agentperm/
 └── adapters/
     ├── __init__.py       Adapter registry + select_adapter dispatch
     ├── base.py           AgentAdapter ABC + shared hook-config helpers
+    ├── apply_patch.py    Shared Codex and OpenCode patch translation
+    ├── antigravity.py    Google Antigravity adapter
     ├── claude.py          Claude Code adapter
     ├── codex.py           Codex CLI adapter
     ├── opencode.py        OpenCode adapter

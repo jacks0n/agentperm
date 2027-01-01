@@ -32,7 +32,7 @@ from ..domain import (
 from ..errors import PolicyError
 from ..fileio import atomic_write
 from ..shell import parse_pipeline
-from .apply_patch import parse_apply_patch_request
+from .apply_patch import parse_apply_patch_request, parse_legacy_patch_metadata
 from .base import (
     AgentAdapter,
     merge_nested_hooks,
@@ -64,13 +64,16 @@ class CodexAdapter(AgentAdapter):
                 yield decision, BashCommand(tuple(tokens))
 
     def parse_event(self, payload: JsonObject, event_name: str) -> Request | None:
+        cwd_raw = payload.get("cwd")
+        cwd = Path(cwd_raw) if isinstance(cwd_raw, str) else None
         tool_name = payload.get("tool_name")
         if tool_name == "apply_patch":
+            if isinstance(payload.get("permission"), dict):
+                return RejectedRequest("conflicting apply_patch hook envelopes")
             tool_input = payload.get("tool_input")
-            command = tool_input.get("command") if isinstance(tool_input, dict) else None
-            if not isinstance(command, str):
-                return RejectedRequest("apply_patch hook input has no command")
-            return parse_apply_patch_request(command)
+            if not isinstance(tool_input, dict) or tool_input.keys() != {"command"}:
+                return RejectedRequest("invalid apply_patch hook input")
+            return parse_apply_patch_request(tool_input["command"], cwd)
         if event_name == "PermissionRequest":
             # Codex 0.128+ ships a Claude-shaped envelope at top level
             # (``tool_name`` + ``tool_input``). Earlier builds wrapped the
@@ -82,12 +85,14 @@ class CodexAdapter(AgentAdapter):
                 metadata = permission.get("metadata")
                 if permission_type == "Bash":
                     command = metadata.get("command") if isinstance(metadata, dict) else None
-                    return ShellRequest(parse_pipeline(command if isinstance(command, str) else ""))
+                    return ShellRequest(parse_pipeline(command if isinstance(command, str) else ""), cwd=cwd)
+                if permission_type == "apply_patch":
+                    return parse_legacy_patch_metadata(metadata, cwd)
                 if isinstance(permission_type, str):
-                    mcp_request = _codex_mcp_request(permission_type, tool_arguments(metadata), None)
+                    mcp_request = _codex_mcp_request(permission_type, tool_arguments(metadata), cwd)
                     if mcp_request is not None:
                         return mcp_request
-                    return tool_request(AgentName.Codex, permission_type, metadata, None)
+                    return tool_request(AgentName.Codex, permission_type, metadata, cwd)
                 return None
         request = parse_claude_shaped_event(payload, AgentName.Codex)
         if isinstance(request, ToolRequest):

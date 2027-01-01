@@ -36,7 +36,8 @@ Source and tests must be fully typed: no Any, unknown-type exemptions, or type-i
 
 - **No `Any`.** JSON values are typed as `JsonValue`; JSON, TOML and parser inputs are narrowed at boundaries.
 - **Small semantic modules.** Keep each file at most 700 lines. `domain/model.py` owns value objects;
-  `domain/evaluation.py` owns policy decisions. Parsers and agent adapters remain outside that boundary.
+  `domain/paths.py` owns path resolution and matching; `domain/evaluation.py` owns policy decisions.
+  Parsers and agent adapters remain outside that boundary.
 - **Domain types are immutable** (`@dataclass(frozen=True)`).
 - **Sum types use isinstance dispatch**, not enums-with-payload — see `Request`, `Rule`.
 - **Adapter contract** lives in `AgentAdapter`. New agents add a class implementing `install`, `parse_event`, `write_verdict`, optionally `import_native_rules`.
@@ -45,7 +46,7 @@ Source and tests must be fully typed: no Any, unknown-type exemptions, or type-i
 
 ## Adding a new agent
 
-1. Read [docs/adapters.md](docs/adapters.md) — the contract and the existing four adapters.
+1. Read [docs/adapters.md](docs/adapters.md) — the contract and the existing adapters.
 2. Add an `AgentName` variant.
 3. Subclass `AgentAdapter`, implement `install` / `parse_event` / `write_verdict` / `import_native_rules`.
 4. Register in `ADAPTERS`.

@@ -4,61 +4,71 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain import CompoundRequest, RejectedRequest, Request, ToolRequest
+from ..config import MAX_TOOL_ARGUMENT_NODES
+from ..domain import Capability, CompoundRequest, JsonValue, RejectedRequest, Request, ToolRequest
+from ..domain.model import is_path_key
 
-_BEGIN_PATCH = "*** Begin Patch"
-_END_PATCH = "*** End Patch"
-_ADD_FILE = "*** Add File: "
-_DELETE_FILE = "*** Delete File: "
-_UPDATE_FILE = "*** Update File: "
-_MOVE_TO = "*** Move to: "
-_ENVIRONMENT_ID = "*** Environment ID: "
+_BEGIN = "*** Begin Patch"
+_END = "*** End Patch"
+_EOF = "*** End of File"
+_ENVIRONMENT = "*** Environment ID: "
+_UPDATE = "*** Update File: "
+_MOVE = "*** Move to: "
+_OPERATIONS = ("*** Add File: ", "*** Delete File: ", _UPDATE, _MOVE)
 
 
-def parse_apply_patch_request(patch: str, cwd: Path | None = None) -> Request:
-    """Parse Codex/OpenCode patch targets into canonical ``Write`` requests.
+def _valid_target(path: str) -> bool:
+    return (
+        bool(path) and path == path.strip() and "\x00" not in path and "\\" not in path and path.splitlines() == [path]
+    )
 
-    The host validates patch contents independently.  agentperm only needs the
-    complete set of target paths, but it validates the outer envelope and hunk
-    headers so a changed/unknown patch dialect fails closed instead of bypassing
-    a scoped file-mutation rule.
-    """
-    lines = patch.strip().splitlines()
-    if len(lines) < 3 or lines[0].strip() != _BEGIN_PATCH or lines[-1].strip() != _END_PATCH:
+
+def parse_apply_patch_request(patch: JsonValue, cwd: Path | None = None) -> Request:
+    """Extract every mutation target. Leave validation of hunk contents to the host."""
+    if not isinstance(patch, str) or "\x00" in patch:
+        return RejectedRequest("invalid apply_patch input")
+    lines = patch.strip().replace("\r\n", "\n").split("\n")
+    if len(lines) < 3 or lines[0].strip() != _BEGIN or lines[-1].strip() != _END:
         return RejectedRequest("apply_patch input is not safely parseable")
 
     requests: list[Request] = []
     active_update = False
     for line in lines[1:-1]:
-        if line.startswith(_ENVIRONMENT_ID) and not requests:
+        stripped = line.strip()
+        if not line.startswith("***"):
+            # Ordinary context (including Markdown) may start with a space.
+            if stripped in (_BEGIN, _END, _EOF) or stripped.startswith((*_OPERATIONS, _ENVIRONMENT)):
+                return RejectedRequest("ambiguous indented apply_patch marker")
             continue
-        if line.startswith(_ADD_FILE):
-            path = line.removeprefix(_ADD_FILE)
-            if not path:
-                return RejectedRequest("apply_patch contains an empty add path")
-            requests.append(ToolRequest("Write", (("file_path", path),), cwd=cwd))
-            active_update = False
-        elif line.startswith(_DELETE_FILE):
-            path = line.removeprefix(_DELETE_FILE)
-            if not path:
-                return RejectedRequest("apply_patch contains an empty delete path")
-            requests.append(ToolRequest("Write", (("file_path", path),), cwd=cwd))
-            active_update = False
-        elif line.startswith(_UPDATE_FILE):
-            path = line.removeprefix(_UPDATE_FILE)
-            if not path:
-                return RejectedRequest("apply_patch contains an empty update path")
-            requests.append(ToolRequest("Write", (("file_path", path),), cwd=cwd))
-            active_update = True
-        elif line.startswith(_MOVE_TO):
-            path = line.removeprefix(_MOVE_TO)
-            if not active_update or not path:
-                return RejectedRequest("apply_patch contains an invalid move target")
-            requests.append(ToolRequest("Write", (("file_path", path),), cwd=cwd))
-            active_update = False
-        elif line.startswith("*** ") and line not in ("*** End of File",):
-            return RejectedRequest(f"unrecognized apply_patch marker: {line}")
+        if line == _EOF or (line.startswith(_ENVIRONMENT) and not requests):
+            continue
+        if not line.startswith(_OPERATIONS) or (line.startswith(_MOVE) and not active_update):
+            return RejectedRequest(f"unexpected apply_patch marker: {line}")
+        path = line.partition(": ")[2]
+        if not _valid_target(path):
+            return RejectedRequest("invalid apply_patch target")
+        requests.append(ToolRequest(Capability.Write, (("file_path", path),), cwd))
+        active_update = line.startswith(_UPDATE)
 
     if not requests:
         return RejectedRequest("apply_patch contains no file operations")
     return CompoundRequest(tuple(requests))
+
+
+def parse_legacy_patch_metadata(metadata: JsonValue, cwd: Path | None) -> Request:
+    """Accept a command or a complete list of paths, never a mixture or partial extraction."""
+    if not isinstance(metadata, dict) or not metadata:
+        return RejectedRequest("missing apply_patch metadata")
+    if metadata.keys() == {"command"}:
+        return parse_apply_patch_request(metadata["command"], cwd)
+
+    requests: list[ToolRequest] = []
+    for key, value in metadata.items():
+        paths = value if isinstance(value, list) else [value]
+        if not is_path_key(key) or not paths or len(requests) + len(paths) > MAX_TOOL_ARGUMENT_NODES:
+            return RejectedRequest("invalid apply_patch metadata")
+        for path in paths:
+            if not isinstance(path, str) or not _valid_target(path):
+                return RejectedRequest("invalid apply_patch target")
+            requests.append(ToolRequest(Capability.Write, ((key, path),), cwd))
+    return requests[0] if len(requests) == 1 else CompoundRequest(tuple(requests))

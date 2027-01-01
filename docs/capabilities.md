@@ -56,9 +56,10 @@ pre-tool hook contract. Kiro receives distinct structured permission decisions a
 ## Tool capabilities
 
 Policies name capabilities, never native tool spellings. Each adapter resolves every native tool
-below, including names from older host releases, before a rule is matched. A native tool that is
-not listed (subagents, todo lists, plan mode, …) matches no rule except `"*"`, so the host decides
-it. The table is `src/agentperm/domain/tools.py`; a test keeps this page in step with it.
+below, including names from older host releases, before a rule is matched. Unmapped tools
+such as `update_steps` and `ask_question` defer to the host without loading policy files, even
+with pane bypass enabled. The `"*"` rule matches only mapped capabilities. See
+`src/agentperm/domain/tools.py` for native names and `adapters/apply_patch.py` for patches.
 
 | Capability | Claude Code | Codex CLI | Gemini CLI | OpenCode | Kiro | Antigravity | Pi |
 |---|---|---|---|---|---|---| --- |

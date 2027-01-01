@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from . import config
@@ -381,7 +382,9 @@ def cmd_check(agent: AgentName, event: str, *, passthrough: tuple[str, ...] = ()
         fallback = run_passthrough(passthrough, original_payload)
         return fallback if fallback is not None else adapter.write_verdict(verdict, event)
     verdict = coerce_for_permission_mode(verdict, payload, adapter.name)
-    verdict, coercion = coerce_for_pane_bypass(verdict, os.environ)
+    coercion = None
+    if not isinstance(request, ToolRequest) or request.governed:
+        verdict, coercion = coerce_for_pane_bypass(verdict, os.environ)
     _trace(agent, event, payload, verdict, None, coercion)
     if verdict.decision not in (Decision.Allow, Decision.Deny):
         fallback = run_passthrough(passthrough, original_payload)
@@ -395,10 +398,8 @@ def cmd_check(agent: AgentName, event: str, *, passthrough: tuple[str, ...] = ()
 
 def _with_cwd(request: Request, cwd: Path) -> Request:
     """Attach the hook working directory to every path-bearing request."""
-    if isinstance(request, ShellRequest):
-        return ShellRequest(pipeline=request.pipeline, cwd=cwd)
-    if isinstance(request, ToolRequest):
-        return ToolRequest(tool=request.tool, arguments=request.arguments, cwd=cwd)
+    if isinstance(request, ShellRequest | ToolRequest):
+        return replace(request, cwd=cwd)
     if isinstance(request, CompoundRequest):
         return CompoundRequest(tuple(_with_cwd(part, cwd) for part in request.requests))
     return request

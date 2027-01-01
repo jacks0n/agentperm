@@ -119,8 +119,11 @@ class Host:
 
 
 @pytest.fixture
-def host(fake_home: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
-    return Host(fake_home, monkeypatch)
+def host(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Host:
+    home = tmp_path_factory.mktemp("opencode")
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    monkeypatch.setattr(OpencodeAdapter, "plugin_path", home / ".config/opencode/plugins/agentperm.js")
+    return Host(home, monkeypatch)
 
 
 def _before(tool: str, tool_input: object) -> Step:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -52,7 +53,7 @@ def test_include_accepts_paths_and_globs() -> None:
     assert validate_policy_text('{"include": ["parts/core.jsonc", "parts/*.jsonc"]}') == []
 
 
-@pytest.mark.parametrize("include", ['"parts/*.jsonc"', "{}", '["", 42]'])
+@pytest.mark.parametrize("include", ["null", '"parts/*.jsonc"', "{}", '["", 42]', '["bad\\u0000"]'])
 def test_invalid_include_shape_is_an_error(include: str) -> None:
     assert any("include" in message for message in _messages(f'{{"include": {include}}}', "error"))
 
@@ -188,12 +189,24 @@ def test_cli_validate_explicit_root_follows_includes(tmp_path: Path, capsys: pyt
     assert "silently ignored" in out
 
 
-def test_cli_validate_reports_unmatched_include_glob(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_validate_allows_missing_include_paths_and_globs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = tmp_path / "root.jsonc"
-    root.write_text('{"include":["missing/*.jsonc"]}')
+    root.write_text('{"include":["missing.jsonc","missing/*.jsonc"]}')
 
+    assert main(["validate", str(root)]) == 0
+    assert f"{root}: ok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("include", ["root.jsonc", "bad\x00name"])
+def test_cli_validate_rejects_invalid_includes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], include: str
+) -> None:
+    root = tmp_path / "root.jsonc"
+    root.write_text(json.dumps({"include": [include]}))
     assert main(["validate", str(root)]) == 1
-    assert "matched no files" in capsys.readouterr().out
+    assert "include" in capsys.readouterr().out
 
 
 def test_cli_validate_defaults_to_discovered_files(
@@ -215,3 +228,8 @@ def test_cli_validate_defaults_to_discovered_files(
     out = capsys.readouterr().out
     assert str(home / ".agent-permissions.jsonc") in out
     assert "ok" in out  # the clean workdir file still reports
+
+    (workdir / ".agent-permissions.jsonc").unlink()
+    (workdir / ".agent-permissions.jsonc").symlink_to(".agent-permissions.jsonc")
+    assert main(["validate"]) == 1
+    assert "error:" in capsys.readouterr().out

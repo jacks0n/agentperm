@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -237,7 +236,7 @@ def test_api_policy_plan_apply_and_undo_use_opaque_targets(
     repo = tmp_path / "repo"
     home.mkdir()
     repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".git").mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("AGENTPERM_PLAN_DIR", str(tmp_path / "plans"))
     _, sources = _call_api(
@@ -399,7 +398,7 @@ def test_api_reports_policy_load_errors_without_leaking_a_traceback(
     home.mkdir()
     cwd.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    (home / POLICY_FILENAME).write_text('{"include":["missing/*.jsonc"]}')
+    (home / POLICY_FILENAME).write_text('{"include":"not-a-list"}')
 
     status, response = _call_api(
         {"protocol_version": 1, "operation": "sources", "cwd": str(cwd)},
@@ -411,4 +410,4 @@ def test_api_reports_policy_load_errors_without_leaking_a_traceback(
     error = response["error"]
     assert isinstance(error, dict)
     assert error["code"] == "policy_error"
-    assert "matched no files" in str(error["message"])
+    assert "include must be an array" in str(error["message"])

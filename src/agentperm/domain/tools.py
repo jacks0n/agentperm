@@ -3,8 +3,8 @@
 A policy names capabilities (``Read``, ``Write``, …), never a host's own tool names.
 Every adapter resolves a native tool call through this table, so one rule governs
 the same operation on every agent, whatever the host calls it or however old it is.
-A native tool that is not listed reaches the policy under its own name, which no
-valid rule names, so the host's own permission flow decides it.
+A native tool that is not listed is an ungoverned host tool and defers directly to
+the host's own permission flow without consulting policy files.
 """
 
 from __future__ import annotations
@@ -12,30 +12,20 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from enum import Enum, StrEnum, auto
+from enum import Enum, auto
 from pathlib import Path
 
 from .model import (
     AgentName,
+    Capability,
     Pipeline,
     ShellRequest,
     ToolArguments,
     ToolRequest,
-    expand_home,
     tool_arguments,
     tool_path_arguments,
 )
-
-
-class Capability(StrEnum):
-    Read = "Read"
-    Write = "Write"
-    WebFetch = "WebFetch"
-    WebSearch = "WebSearch"
-    Skill = "Skill"
-    AWS = "AWS"
-    Code = "Code"
-    Knowledge = "Knowledge"
+from .paths import expand_home
 
 
 class Target(Enum):
@@ -225,7 +215,7 @@ def tool_request(agent: AgentName, name: str, tool_input: object, cwd: Path | No
     arguments = tool_arguments(tool_input)
     tool = native_tool(agent, name)
     if tool is None:
-        return ToolRequest(name, arguments, cwd=cwd)
+        return ToolRequest(name, arguments, cwd=cwd, host_only=True)
     extra = tuple(("path", value) for key, value in arguments if key in tool.path_keys)
     if tool.target is Target.Paths:
         return ToolRequest(tool.capability, arguments + extra, cwd=cwd)

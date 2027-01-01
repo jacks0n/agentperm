@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -197,7 +196,7 @@ def test_init_local_writes_to_repo_root(tmp_path: Path, monkeypatch: pytest.Monk
     _home(tmp_path, monkeypatch)
     repo = tmp_path / "repo"
     (repo / "sub").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".git").mkdir()
     monkeypatch.chdir(repo / "sub")
     assert main(["init", "--local", "python-checks"]) == 0
     assert (repo / POLICY_FILENAME).exists()
